@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'capture.dart';
 
 import 'db.dart';
 import 'main.dart';
 import 'ui.dart';
+
+/// http(s) links in notification text, deduped, trailing punctuation trimmed.
+List<String> findLinks(String text) => {
+      for (final m in RegExp(r'https?://[^\s<>"]+').allMatches(text))
+        m[0]!.replaceAll(RegExp(r'[.,;:!?)\]]+$'), ''),
+    }.toList();
 
 String two(int n) => n.toString().padLeft(2, '0');
 
@@ -292,7 +302,30 @@ class _HistoryPageState extends State<HistoryPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton.icon(
+                  for (final url in findLinks('${p.title}\n${p.body}'))
+                    ActionChip(
+                      avatar: const Icon(Icons.link),
+                      label: Text(Uri.parse(url).host, overflow: TextOverflow.ellipsis),
+                      tooltip: url,
+                      onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                    ),
+                  if (Platform.isAndroid)
+                    FilledButton.icon(
+                      icon: const Icon(Icons.open_in_new),
+                      label: const Text('Open app'),
+                      onPressed: () async {
+                        final ok = await android.invokeMethod<bool>('openApp', p.app) ?? false;
+                        if (!context.mounted) return;
+                        if (ok) {
+                          Navigator.pop(context);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('${p.appName} cannot be opened')),
+                          );
+                        }
+                      },
+                    ),
+                  FilledButton.tonalIcon(
                     icon: const Icon(Icons.copy),
                     label: const Text('Copy'),
                     onPressed: () {
@@ -302,7 +335,7 @@ class _HistoryPageState extends State<HistoryPage> {
                       Navigator.pop(context);
                     },
                   ),
-                  FilledButton.tonalIcon(
+                  OutlinedButton.icon(
                     icon: const Icon(Icons.block),
                     label: Text('Exclude ${p.appName}'),
                     onPressed: () {

@@ -10,8 +10,12 @@ import 'db.dart';
 import 'history.dart';
 import 'settings.dart';
 import 'stats.dart';
+import 'ui.dart';
 
 late final Db db;
+
+/// App support dir; on Android NotifListener.kt also writes icons/ here.
+late final String dataDir;
 String captureStatus = '';
 
 /// Bumped when theme settings change so the app rebuilds.
@@ -33,7 +37,8 @@ Future<void> main() async {
   final dir = await getApplicationSupportDirectory();
   await dir.create(recursive: true);
   // On Android this is filesDir, where NotifListener.kt writes the same file.
-  db = Db('${dir.path}${Platform.pathSeparator}pings.db');
+  dataDir = dir.path;
+  db = Db('$dataDir${Platform.pathSeparator}pings.db');
   if (!Platform.isAndroid) captureStatus = startDesktopCapture(db);
   runApp(const PingsApp());
 }
@@ -120,29 +125,101 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   int tab = 0;
 
+  static const _dests = [
+    (Icons.notifications_outlined, Icons.notifications, 'History'),
+    (Icons.insights_outlined, Icons.insights, 'Statistics'),
+    (Icons.settings_outlined, Icons.settings, 'Settings'),
+  ];
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: [const HistoryPage(), const StatsPage(), const SettingsPage()][tab],
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: tab,
-      onDestinationSelected: (i) => setState(() => tab = i),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.notifications_outlined),
-          selectedIcon: Icon(Icons.notifications),
-          label: 'History',
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      extendBody: true, // pages scroll under the floating pill
+      body: [const HistoryPage(), const StatsPage(), const SettingsPage()][tab],
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Material(
+              color: c.surfaceContainerHighest,
+              shape: const StadiumBorder(),
+              elevation: 6,
+              shadowColor: c.shadow.withValues(alpha: 0.4),
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (var i = 0; i < _dests.length; i++)
+                    _NavItem(
+                      icon: _dests[i].$1,
+                      selectedIcon: _dests[i].$2,
+                      label: _dests[i].$3,
+                      selected: tab == i,
+                      onTap: () => setState(() => tab = i),
+                    ),
+                ]),
+              ),
+            ),
+          ]),
         ),
-        NavigationDestination(
-          icon: Icon(Icons.insights_outlined),
-          selectedIcon: Icon(Icons.insights),
-          label: 'Statistics',
+      ),
+    );
+  }
+}
+
+/// A pill-shaped M3 Expressive nav item: icon only, or icon and label when selected.
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final IconData icon, selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final fg = selected ? t.colorScheme.onSecondaryContainer : t.colorScheme.onSurfaceVariant;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: selected ? '' : label,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: springTime,
+            curve: springCurve,
+            height: 52,
+            padding: EdgeInsets.symmetric(horizontal: selected ? 20 : 18),
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              color: selected ? t.colorScheme.secondaryContainer : Colors.transparent,
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(selected ? selectedIcon : icon, color: fg),
+              AnimatedSize(
+                duration: springTime,
+                curve: springCurve,
+                child: selected
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(label, style: t.textTheme.labelLargeEmphasized?.copyWith(color: fg)),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ]),
+          ),
         ),
-        NavigationDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings),
-          label: 'Settings',
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

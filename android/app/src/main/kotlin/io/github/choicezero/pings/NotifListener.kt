@@ -3,6 +3,8 @@ package io.github.choicezero.pings
 import android.app.Notification
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.database.sqlite.SQLiteDatabase
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -31,10 +33,23 @@ class NotifListener : NotificationListenerService() {
             runCatching {
                 val info = e.getParcelable<ApplicationInfo>("android.appInfo")
                     ?: packageManager.getApplicationInfo(app, 0)
+                saveIcon(app, info)
                 packageManager.getApplicationLabel(info).toString()
             }.getOrDefault(app)
         }
         runCatching { insert(db, app, name, title, body, sbn.postTime) }
+    }
+
+    /** Caches the app icon as files/icons/<package>.png for the Flutter UI (lib/ui.dart). */
+    private fun saveIcon(app: String, info: ApplicationInfo) = runCatching {
+        val icon = packageManager.getApplicationIcon(info)
+        val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        icon.setBounds(0, 0, 96, 96)
+        icon.draw(Canvas(bmp))
+        val dir = File(filesDir, "icons").apply { mkdirs() }
+        val tmp = File(dir, "$app.tmp")
+        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        tmp.renameTo(File(dir, "$app.png")) // atomic: the UI never reads half a file
     }
 
     companion object {

@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'capture.dart';
+import 'history.dart';
 import 'main.dart';
 import 'ui.dart';
 
@@ -47,6 +51,55 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!Platform.isAndroid) return;
     final s = await android.invokeMapMethod<Object?, Object?>('status');
     if (mounted) setState(() => status = s ?? {});
+  }
+
+  void toast(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> exportData() async {
+    final now = DateTime.now();
+    try {
+      final saved = await FilePicker.saveFile(
+        fileName: 'pings-${now.year}-${two(now.month)}-${two(now.day)}.json',
+        bytes: utf8.encode(db.exportJson()),
+        mimeType: 'application/json',
+      );
+      if (saved != null && mounted) toast('Exported');
+    } on Exception catch (e) {
+      if (mounted) toast('Export failed: $e');
+    }
+  }
+
+  Future<void> importData() async {
+    try {
+      final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
+      if (file == null) return;
+      final added = db.importJson(utf8.decode(await file.readAsBytes()));
+      if (mounted) toast('Imported $added notifications');
+    } on FormatException {
+      if (mounted) toast('That file is not a Pings export');
+    } on Exception catch (e) {
+      if (mounted) toast('Import failed: $e');
+    }
+  }
+
+  Future<void> clearData() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.delete_forever_outlined),
+        title: const Text('Clear history?'),
+        content: const Text('Every saved notification will be deleted. Export first to keep a copy.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      db.clear();
+      if (mounted) toast('History cleared');
+    }
   }
 
   void setTheme(String key, String value) {
@@ -215,6 +268,29 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                     ],
                   ),
+                ),
+              ],
+            ),
+            Group(
+              title: 'Data',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.upload_file),
+                  title: const Text('Export'),
+                  subtitle: const Text('Save every notification to a JSON file'),
+                  onTap: exportData,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.download),
+                  title: const Text('Import'),
+                  subtitle: const Text('Merge a Pings export into this history'),
+                  onTap: importData,
+                ),
+                ListTile(
+                  leading: Icon(Icons.delete_forever_outlined, color: Theme.of(context).colorScheme.error),
+                  title: const Text('Clear history'),
+                  subtitle: const Text('Delete every saved notification'),
+                  onTap: clearData,
                 ),
               ],
             ),
@@ -467,7 +543,7 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-/// The app mark: a slowly turning burst that morphs to a cookie on tap.
+/// The app mark (assets/icon.svg): a bell on a slowly turning cookie that morphs on tap.
 class _Logo extends StatefulWidget {
   const _Logo();
 
@@ -506,20 +582,16 @@ class _LogoState extends State<_Logo> with SingleTickerProviderStateMixin {
                 width: 132,
                 height: 132,
                 decoration: ShapeDecoration(
-                  color: c.primaryContainer,
+                  color: c.primary,
                   shape: MaterialShapeBorder(
                     shape: alt
-                        ? MaterialShapes.cookie12Sided
-                        : MaterialShapes.softBurst,
+                        ? MaterialShapes.softBurst
+                        : MaterialShapes.cookie9Sided,
                   ),
                 ),
               ),
             ),
-            Text(
-              'P',
-              style: Theme.of(context).textTheme.displayMediumEmphasized
-                  ?.copyWith(color: c.onPrimaryContainer),
-            ),
+            Icon(Icons.notifications_active, size: 64, color: c.onPrimary),
           ],
         ),
       ),

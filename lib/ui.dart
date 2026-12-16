@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'main.dart';
 
 /// Material 3 Expressive building blocks shared by every page.
 
@@ -42,6 +46,22 @@ class AppAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Real app icon when the Android listener cached one; otherwise a shaped initial.
+    final icon = Platform.isAndroid && id != null ? File('$dataDir/icons/$id.png') : null;
+    if (icon != null && icon.existsSync()) {
+      return Image.file(
+        icon,
+        width: size,
+        height: size,
+        cacheWidth: 96,
+        semanticLabel: name,
+        errorBuilder: (context, _, _) => _initial(context),
+      );
+    }
+    return _initial(context);
+  }
+
+  Widget _initial(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final h = (id ?? name).codeUnits.fold(
       7,
@@ -104,7 +124,8 @@ class ExpressivePage extends StatelessWidget {
             ),
           ),
           ...slivers,
-          const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+          // Room for the floating nav pill.
+          const SliverPadding(padding: EdgeInsets.only(bottom: 112)),
         ],
       ),
     );

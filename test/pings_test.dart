@@ -68,4 +68,25 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
     final rows = groupByDay([at(0), at(0), at(-1)]);
     expect(rows.map((r) => r.header ?? '${r.i}/${r.n}'), ['Today', '0/2', '1/2', 'Yesterday', '0/1']);
   });
+
+  test('export/import round trip merges without duplicates', () {
+    final a = Db(':memory:');
+    a.insert('x', 'X', 'hi', 'there', DateTime.now());
+    a.setExcluded('spam', true);
+    final json = a.exportJson();
+
+    final b = Db(':memory:');
+    expect(b.importJson(json), 1);
+    expect(b.importJson(json), 0, reason: 'second import adds nothing');
+    expect(b.list().single.title, 'hi');
+    expect(b.isExcluded('spam'), isTrue);
+    expect(() => b.importJson('{"foo": 1}'), throwsFormatException);
+    expect(() => b.importJson('{"app":"pings","notifications":[{"app":1}]}'), throwsFormatException);
+  });
+
+  test('findLinks trims punctuation and dedupes', () {
+    expect(findLinks('See https://a.dev/x?y=1. Or (http://b.io/p), again https://a.dev/x?y=1!'),
+        ['https://a.dev/x?y=1', 'http://b.io/p']);
+    expect(findLinks('no links here'), isEmpty);
+  });
 }
