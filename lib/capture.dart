@@ -39,6 +39,8 @@ Future<void> _linux(Db db) async {
   }
 }
 
+// shortcut: dbus-monitor does not escape quotes, so a multi-line string whose inner line
+// ends with `"` is cut short. Switch to a D-Bus client library if users hit it.
 /// Parses `dbus-monitor` output for Notify(app_name, replaces_id, icon, summary, body, ...).
 class DbusNotifyParser {
   DbusNotifyParser(this.onNotify);

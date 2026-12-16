@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   version:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}

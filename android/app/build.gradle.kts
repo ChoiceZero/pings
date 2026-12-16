@@ -43,6 +43,7 @@ android {
         release {
             // CI signs with the keystore from secrets when present, else debug keys.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            proguardFiles("proguard-rules.pro")
         }
     }
 }

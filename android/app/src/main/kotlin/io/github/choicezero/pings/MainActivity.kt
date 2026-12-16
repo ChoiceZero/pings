@@ -1,10 +1,12 @@
 package io.github.choicezero.pings
 
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -44,9 +46,13 @@ class MainActivity : FlutterActivity() {
 
     private fun start(i: Intent) = runCatching { startActivity(i) }
 
-    private fun listenerEnabled() =
+    // Asks NotificationManagerService directly: the secure setting lags behind a Shizuku grant.
+    private fun listenerEnabled() = if (Build.VERSION.SDK_INT >= 27) {
+        getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(listener)
+    } else {
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.split(':')?.any { ComponentName.unflattenFromString(it) == listener } == true
+    }
 
     /** "missing" (not running), "denied" (needs our permission) or "granted". */
     private fun shizukuState() = when {
@@ -66,13 +72,13 @@ class MainActivity : FlutterActivity() {
             }
         }
         val pkg = packageName
-        listOf(
+        val failed = listOf(
             "cmd notification allow_listener ${listener.flattenToString()}",
             "dumpsys deviceidle whitelist +$pkg",
             "cmd appops set $pkg RUN_IN_BACKGROUND allow",
             "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
-        ).forEach { shell(it) }
-        return "granted"
+        ).filter { shell(it) != 0 }
+        return if (failed.isEmpty()) "granted" else "failed: ${failed.joinToString()}"
     }
 
     // Shizuku 13 hides newProcess; it still exists and is the documented way to run one-off shell commands.

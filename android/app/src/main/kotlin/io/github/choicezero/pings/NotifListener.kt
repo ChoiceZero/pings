@@ -2,6 +2,7 @@ package io.github.choicezero.pings
 
 import android.app.Notification
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.database.sqlite.SQLiteDatabase
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -25,8 +26,13 @@ class NotifListener : NotificationListenerService() {
             ?: e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         val app = sbn.packageName
         val name = names.getOrPut(app) {
-            runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString() }
-                .getOrDefault(app)
+            // The poster's ApplicationInfo rides in the extras, so no package-visibility query is needed.
+            @Suppress("DEPRECATION")
+            runCatching {
+                val info = e.getParcelable<ApplicationInfo>("android.appInfo")
+                    ?: packageManager.getApplicationInfo(app, 0)
+                packageManager.getApplicationLabel(info).toString()
+            }.getOrDefault(app)
         }
         runCatching { insert(db, app, name, title, body, sbn.postTime) }
     }
