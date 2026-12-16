@@ -35,6 +35,8 @@ Download the latest build from [Releases](https://github.com/ChoiceZero/pings/re
 | Linux x64 | `pings-*-linux-x64.tar.gz` | Listens to `org.freedesktop.Notifications` on the session D-Bus (needs `dbus-monitor`) while Pings runs |
 | Windows x64 | `pings-*-windows-x64.zip` | Reads the Windows notification database while Pings runs (experimental) |
 
+On Linux, extract the tarball anywhere and run `pings`. On first start it adds itself to your app menu (`~/.local/share/applications`) so the window gets its icon on Wayland.
+
 ### Android setup
 
 Open **Settings → Permissions** in Pings and grant:
@@ -59,7 +61,9 @@ flutter build apk --split-per-abi   # or: flutter build linux / windows
 Push a tag: `v1.2.0` publishes a release, `v1.2.0-beta.1` (any `-` suffix) a prerelease.
 Running the **Release** workflow by hand on `main` publishes a prerelease of that commit.
 
-APKs are signed with the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets when they are set, and with a debug key otherwise.
+APKs are signed with the release key from the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets (a debug key only if they are missing, e.g. in forks).
+Release certificate SHA-256: `BE:8A:06:E7:DD:DF:36:54:5A:42:92:5D:72:80:A3:2F:5D:D7:B1:3B:D9:64:A9:A4:ED:16:F1:A2:B8:90:85:92`.
+Upgrading from a debug-signed build needs a one-time reinstall: export your history in Settings → Data, uninstall, install the new APK, then import.
 
 ## Support
 

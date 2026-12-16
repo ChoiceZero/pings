@@ -94,6 +94,11 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
+# App icon for my_application.cc and the desktop entry lib/main.dart writes.
+# 256 px: GTK silently drops X11 icons larger than one X request (1024 px is).
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../assets/icon/icon-256.png" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
+  RENAME icon.png COMPONENT Runtime)
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 

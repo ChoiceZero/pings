@@ -16,6 +16,13 @@ late final Db db;
 
 /// App support dir; on Android NotifListener.kt also writes icons/ here.
 late final String dataDir;
+
+/// Cached icon for an app id. Unsafe chars become `_`, so ids (also imported ones)
+/// can't leave icons/; Android package names map to the file NotifListener.kt writes.
+File iconFile(String id) => File('$dataDir/icons/${id.replaceAllMapped(
+      RegExp(r'[^\w.-]'),
+      (m) => '_${m[0]!.codeUnitAt(0).toRadixString(16)}',
+    )}.png');
 String captureStatus = '';
 
 /// Bumped when theme settings change so the app rebuilds.
@@ -40,7 +47,39 @@ Future<void> main() async {
   dataDir = dir.path;
   db = Db('$dataDir${Platform.pathSeparator}pings.db');
   if (!Platform.isAndroid) captureStatus = startDesktopCapture(db);
+  if (Platform.isLinux && kReleaseMode) installDesktopEntry();
   runApp(const PingsApp());
+}
+
+/// Wayland shells show the icon of the desktop entry whose name matches the app id,
+/// so a portable bundle registers itself (rewritten only when it moved).
+void installDesktopEntry() {
+  final env = Platform.environment;
+  final xdg = env['XDG_DATA_HOME'] ?? '';
+  final home = env['HOME'];
+  if (xdg.isEmpty && home == null) return;
+  final share = xdg.isNotEmpty ? xdg : '$home/.local/share';
+  final exe = Platform.resolvedExecutable;
+  // Desktop entry spec: inside quotes escape " ` $ \ with a backslash, and % as %%.
+  final quoted = exe
+      .replaceAllMapped(RegExp(r'["`$\\]'), (m) => '\\${m[0]}')
+      .replaceAll('%', '%%');
+  final entry = '[Desktop Entry]\n'
+      'Type=Application\n'
+      'Name=Pings\n'
+      'Comment=Notification history\n'
+      'Exec="$quoted"\n'
+      'Icon=${File(exe).parent.path}/data/icon.png\n'
+      'Categories=Utility;\n'
+      'StartupWMClass=io.github.choicezero.pings\n';
+  final file = File('$share/applications/io.github.choicezero.pings.desktop');
+  try {
+    if (file.existsSync() && file.readAsStringSync() == entry) return;
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(entry);
+  } on FileSystemException {
+    // Read-only home: the X11 window icon still works.
+  }
 }
 
 class PingsApp extends StatelessWidget {
