@@ -75,7 +75,10 @@ class _SettingsPageState extends State<SettingsPage> {
       final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
       if (file == null) return;
       final added = db.importJson(utf8.decode(await file.readAsBytes()));
-      if (mounted) toast('Imported $added notifications');
+      if (mounted) {
+        setState(() {});
+        toast('Imported $added notifications');
+      }
     } on FormatException {
       if (mounted) toast('That file is not a Pings export');
     } on Exception catch (e) {
@@ -98,7 +101,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (ok == true) {
       db.clear();
-      if (mounted) toast('History cleared');
+      if (mounted) {
+        setState(() {});
+        toast('History cleared');
+      }
     }
   }
 

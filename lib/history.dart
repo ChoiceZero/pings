@@ -15,7 +15,7 @@ import 'ui.dart';
 List<String> findLinks(String text) => {
       for (final m in RegExp(r'https?://[^\s<>"]+').allMatches(text))
         m[0]!.replaceAll(RegExp(r'[.,;:!?)\]]+$'), ''),
-    }.toList();
+    }.where((u) => Uri.tryParse(u)?.host.isNotEmpty ?? false).toList();
 
 String two(int n) => n.toString().padLeft(2, '0');
 

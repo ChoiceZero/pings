@@ -166,15 +166,23 @@ class Db {
             n['appName'] is String &&
             n['title'] is String &&
             n['body'] is String &&
-            n['time'] is int)
+            n['time'] is int &&
+            // DateTime's range; anything else would break every later read.
+            (n['time'] as int).abs() <= 8640000000000000)
           [n['app'], n['appName'], n['title'], n['body'], n['time']]
         else
           throw const FormatException('Bad notification entry'),
     ];
     var added = 0;
-    _db.execute('BEGIN');
+    final days = retentionDays;
+    final cutoff = days > 0
+        ? DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch
+        : null;
+    // IMMEDIATE: take the write lock up front so the listener can't invalidate our snapshot.
+    _db.execute('BEGIN IMMEDIATE');
     try {
       for (final r in rows) {
+        if (cutoff != null && (r[4] as int) < cutoff) continue; // retention would prune it
         if (_db.select(
             'SELECT 1 FROM notifications WHERE app=? AND time=? AND title=? AND body=?',
             [r[0], r[4], r[2], r[3]]).isNotEmpty) {

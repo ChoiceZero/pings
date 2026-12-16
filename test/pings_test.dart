@@ -82,11 +82,17 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
     expect(b.isExcluded('spam'), isTrue);
     expect(() => b.importJson('{"foo": 1}'), throwsFormatException);
     expect(() => b.importJson('{"app":"pings","notifications":[{"app":1}]}'), throwsFormatException);
+    expect(
+        () => b.importJson('{"app":"pings","notifications":[{"app":"a","appName":"A","title":"t","body":"b","time":9000000000000000}]}'),
+        throwsFormatException);
+    // Rows the retention setting would prune are skipped, not counted.
+    expect(b.importJson('{"app":"pings","notifications":[{"app":"a","appName":"A","title":"t","body":"b","time":0}]}'), 0);
   });
 
   test('findLinks trims punctuation and dedupes', () {
     expect(findLinks('See https://a.dev/x?y=1. Or (http://b.io/p), again https://a.dev/x?y=1!'),
         ['https://a.dev/x?y=1', 'http://b.io/p']);
     expect(findLinks('no links here'), isEmpty);
+    expect(findLinks('broken http://[x and https://.'), isEmpty);
   });
 }

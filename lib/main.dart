@@ -190,6 +190,8 @@ class _NavItem extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
+      inMutuallyExclusiveGroup: true,
+      onTap: onTap,
       child: Tooltip(
         message: selected ? '' : label,
         child: InkWell(

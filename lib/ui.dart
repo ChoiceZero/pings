@@ -47,7 +47,10 @@ class AppAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Real app icon when the Android listener cached one; otherwise a shaped initial.
-    final icon = Platform.isAndroid && id != null ? File('$dataDir/icons/$id.png') : null;
+    // Package names only: imported ids could otherwise point outside icons/.
+    final icon = Platform.isAndroid && id != null && RegExp(r'^[\w.]+$').hasMatch(id!)
+        ? File('$dataDir/icons/$id.png')
+        : null;
     if (icon != null && icon.existsSync()) {
       return Image.file(
         icon,
@@ -125,7 +128,9 @@ class ExpressivePage extends StatelessWidget {
           ),
           ...slivers,
           // Room for the floating nav pill.
-          const SliverPadding(padding: EdgeInsets.only(bottom: 112)),
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 12),
+          ),
         ],
       ),
     );

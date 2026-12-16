@@ -33,6 +33,7 @@ class NotifListener : NotificationListenerService() {
             runCatching {
                 val info = e.getParcelable<ApplicationInfo>("android.appInfo")
                     ?: packageManager.getApplicationInfo(app, 0)
+                // shortcut: icon saved once per listener process; a changed app icon shows after a restart.
                 saveIcon(app, info)
                 packageManager.getApplicationLabel(info).toString()
             }.getOrDefault(app)
