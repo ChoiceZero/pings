@@ -1,10 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'capture.dart';
 
 import 'db.dart';
 import 'main.dart';
+import 'ui.dart';
+
+/// http(s) links in notification text, deduped, trailing punctuation trimmed.
+List<String> findLinks(String text) => {
+      for (final m in RegExp(r'https?://[^\s<>"]+').allMatches(text))
+        m[0]!.replaceAll(RegExp(r'[.,;:!?)\]]+$'), ''),
+    }.where((u) => Uri.tryParse(u)?.host.isNotEmpty ?? false).toList();
 
 String two(int n) => n.toString().padLeft(2, '0');
 
@@ -13,6 +24,53 @@ String formatTime(DateTime t) {
   final hm = '${two(t.hour)}:${two(t.minute)}';
   if (t.year == now.year && t.month == now.month && t.day == now.day) return hm;
   return '${two(t.day)}/${two(t.month)}/${t.year} $hm';
+}
+
+const _months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+String dayLabel(DateTime t) {
+  final now = DateTime.now();
+  final d = DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(t.year, t.month, t.day)).inDays;
+  if (d == 0) return 'Today';
+  if (d == 1) return 'Yesterday';
+  return '${t.day} ${_months[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
+}
+
+/// A day header, or a ping with its position inside that day's group.
+typedef DayRow = ({String? header, Ping? ping, int i, int n});
+
+List<DayRow> groupByDay(List<Ping> pings) {
+  final rows = <DayRow>[];
+  for (var s = 0; s < pings.length;) {
+    final label = dayLabel(pings[s].time);
+    var e = s;
+    while (e < pings.length && dayLabel(pings[e].time) == label) {
+      e++;
+    }
+    rows.add((header: label, ping: null, i: 0, n: 0));
+    for (var k = s; k < e; k++) {
+      rows.add((header: null, ping: pings[k], i: k - s, n: e - s));
+    }
+    s = e;
+  }
+  return rows;
 }
 
 class HistoryPage extends StatefulWidget {
@@ -25,6 +83,7 @@ class HistoryPage extends StatefulWidget {
 class _HistoryPageState extends State<HistoryPage> {
   String query = '';
   late List<Ping> pings = db.list();
+  late List<DayRow> rows = groupByDay(pings);
   late int lastId = db.lastId;
   Timer? timer;
 
@@ -44,95 +103,235 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   void reload() => setState(() {
-        lastId = db.lastId;
-        pings = db.list(query: query);
-      });
+    lastId = db.lastId;
+    pings = db.list(query: query);
+    rows = groupByDay(pings);
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pings'),
-        actions: [
-          IconButton(
-            tooltip: 'Clear history',
-            icon: const Icon(Icons.delete_sweep_outlined),
-            onPressed: pings.isEmpty ? null : confirmClear,
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(72),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: SearchBar(
-              hintText: 'Search notifications',
-              leading: const Icon(Icons.search),
-              elevation: const WidgetStatePropertyAll(0),
-              onChanged: (q) {
-                query = q;
-                reload();
-              },
+    final t = Theme.of(context);
+    return ExpressivePage(
+      title: 'Pings',
+      actions: [
+        IconButton(
+          tooltip: 'Clear history',
+          icon: const Icon(Icons.delete_sweep_outlined),
+          onPressed: pings.isEmpty ? null : confirmClear,
+        ),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(76),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: SearchBar(
+            hintText: 'Search notifications',
+            leading: const Icon(Icons.search),
+            elevation: const WidgetStatePropertyAll(0),
+            backgroundColor: WidgetStatePropertyAll(
+              t.colorScheme.surfaceContainerHigh,
             ),
+            onChanged: (q) {
+              query = q;
+              reload();
+            },
           ),
         ),
       ),
-      body: pings.isEmpty
-          ? Center(
-              child: Text(query.isEmpty ? 'No notifications saved yet' : 'No matches',
-                  style: Theme.of(context).textTheme.bodyLarge))
-          : ListView.builder(
-              itemCount: pings.length,
-              itemBuilder: (context, i) {
-                final p = pings[i];
-                return Dismissible(
-                  key: ValueKey(p.id),
-                  background: Container(color: Theme.of(context).colorScheme.errorContainer),
-                  onDismissed: (_) {
-                    db.delete(p.id);
-                    pings.removeAt(i);
-                  },
-                  child: ListTile(
-                    leading: AppAvatar(p.appName),
-                    title: Text(p.title.isEmpty ? p.appName : p.title,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(p.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    trailing: Text(formatTime(p.time),
-                        style: Theme.of(context).textTheme.labelSmall),
-                    onTap: () => showDetail(p),
+      slivers: [
+        if (pings.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (query.isEmpty)
+                  LoadingIndicator.contained(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 120,
+                      height: 120,
+                    ),
+                    semanticsLabel: 'Waiting for notifications',
+                  )
+                else
+                  Icon(
+                    Icons.search_off,
+                    size: 72,
+                    color: t.colorScheme.primary,
+                  ),
+                const SizedBox(height: 24),
+                Text(
+                  query.isEmpty ? 'Listening…' : 'No matches',
+                  style: t.textTheme.headlineSmallEmphasized,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  query.isEmpty
+                      ? 'New notifications land here'
+                      : 'Try other words',
+                  style: t.textTheme.bodyLarge?.copyWith(
+                    color: t.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverList.builder(
+              itemCount: rows.length,
+              itemBuilder: (context, k) {
+                final r = rows[k];
+                if (r.header != null) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 20, 8, 10),
+                    child: Text(
+                      r.header!,
+                      style: t.textTheme.titleSmallEmphasized?.copyWith(
+                        color: t.colorScheme.primary,
+                      ),
+                    ),
+                  );
+                }
+                final p = r.ping!;
+                final radius = Group.radius(r.i, r.n);
+                return Padding(
+                  padding: EdgeInsets.only(top: r.i == 0 ? 0 : 2),
+                  child: Dismissible(
+                    key: ValueKey(p.id),
+                    background: Container(
+                      decoration: BoxDecoration(
+                        color: t.colorScheme.errorContainer,
+                        borderRadius: radius,
+                      ),
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Icon(
+                        Icons.delete_outline,
+                        color: t.colorScheme.onErrorContainer,
+                      ),
+                    ),
+                    onDismissed: (_) {
+                      db.delete(p.id);
+                      setState(() {
+                        pings.remove(p);
+                        rows = groupByDay(pings);
+                      });
+                    },
+                    child: Material(
+                      color: t.colorScheme.surfaceContainer,
+                      borderRadius: radius,
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: AppAvatar(p.appName, id: p.app),
+                        title: Text(
+                          p.title.isEmpty ? p.appName : p.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.textTheme.titleMediumEmphasized,
+                        ),
+                        subtitle: Text(
+                          p.body,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Text(
+                          '${two(p.time.hour)}:${two(p.time.minute)}',
+                          style: t.textTheme.labelMedium?.copyWith(
+                            color: t.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        onTap: () => showDetail(p),
+                      ),
+                    ),
                   ),
                 );
               },
             ),
+          ),
+      ],
     );
   }
 
   void showDetail(Ping p) => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (context) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: AppAvatar(p.appName),
-                  title: Text(p.appName),
-                  subtitle: Text('${p.app}\n${formatTime(p.time)}'),
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) {
+      final t = Theme.of(context);
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  AppAvatar(p.appName, id: p.app, size: 64),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          p.appName,
+                          style: t.textTheme.titleLargeEmphasized,
+                        ),
+                        Text(
+                          '${p.app} · ${formatTime(p.time)}',
+                          style: t.textTheme.bodyMedium?.copyWith(
+                            color: t.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              if (p.title.isNotEmpty)
+                SelectableText(
+                  p.title,
+                  style: t.textTheme.headlineSmallEmphasized,
                 ),
-                if (p.title.isNotEmpty)
-                  SelectableText(p.title, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                SelectableText(p.body),
-                const SizedBox(height: 16),
-                Wrap(spacing: 8, children: [
+              const SizedBox(height: 8),
+              SelectableText(p.body, style: t.textTheme.bodyLarge),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final url in findLinks('${p.title}\n${p.body}'))
+                    ActionChip(
+                      avatar: const Icon(Icons.link),
+                      label: Text(Uri.parse(url).host, overflow: TextOverflow.ellipsis),
+                      tooltip: url,
+                      onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                    ),
+                  if (Platform.isAndroid)
+                    FilledButton.icon(
+                      icon: const Icon(Icons.open_in_new),
+                      label: const Text('Open app'),
+                      onPressed: () async {
+                        final ok = await android.invokeMethod<bool>('openApp', p.app) ?? false;
+                        if (!context.mounted) return;
+                        if (ok) {
+                          Navigator.pop(context);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('${p.appName} cannot be opened')),
+                          );
+                        }
+                      },
+                    ),
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.copy),
                     label: const Text('Copy'),
                     onPressed: () {
-                      Clipboard.setData(ClipboardData(text: '${p.title}\n${p.body}'.trim()));
+                      Clipboard.setData(
+                        ClipboardData(text: '${p.title}\n${p.body}'.trim()),
+                      );
                       Navigator.pop(context);
                     },
                   ),
@@ -144,22 +343,31 @@ class _HistoryPageState extends State<HistoryPage> {
                       Navigator.pop(context);
                     },
                   ),
-                ]),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
         ),
       );
+    },
+  );
 
   Future<void> confirmClear() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        icon: const Icon(Icons.delete_sweep_outlined),
         title: const Text('Clear history?'),
         content: const Text('Every saved notification will be deleted.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear'),
+          ),
         ],
       ),
     );
@@ -167,20 +375,5 @@ class _HistoryPageState extends State<HistoryPage> {
       db.clear();
       reload();
     }
-  }
-}
-
-class AppAvatar extends StatelessWidget {
-  const AppAvatar(this.name, {super.key});
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme;
-    return CircleAvatar(
-      backgroundColor: c.primaryContainer,
-      foregroundColor: c.onPrimaryContainer,
-      child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase()),
-    );
   }
 }

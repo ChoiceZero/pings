@@ -1,51 +1,71 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
+
+<img src="assets/icon.svg" width="112" height="112" alt="Pings logo">
 
 # Pings
 
-A light notification history for Android, Linux and Windows. Material 3, local-only.
+**Every notification, saved.** A light, local-only notification history for Android, Linux and Windows, built with Material 3 Expressive.
 
-<img src="docs/history.png" width="240" alt="History"> <img src="docs/stats.png" width="240" alt="Statistics"> <img src="docs/settings.png" width="240" alt="Settings">
+[![CI](https://github.com/ChoiceZero/pings/actions/workflows/ci.yml/badge.svg)](https://github.com/ChoiceZero/pings/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ChoiceZero/pings?include_prereleases&sort=semver)](https://github.com/ChoiceZero/pings/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-16a34a)](LICENSE)
+
+<img src="docs/history.png" width="200" alt="History"> <img src="docs/sheet.png" width="200" alt="Notification details"> <img src="docs/stats.png" width="200" alt="Statistics"> <img src="docs/settings.png" width="200" alt="Settings">
+
+</div>
 
 ## Features
 
-- Saves every notification, with its time, and keeps it for as long as you choose (1 day to forever)
-- Search, copy, swipe to delete
-- Exclude apps
-- Statistics: totals, last 7 days, by hour, top apps
-- Light/dark theme, wallpaper colors or a color of your choice
-- Android: grant notification access and battery exemption in one tap with [Shizuku](https://shizuku.rikka.app/)
+- **History** of every notification, grouped by day, with app icons, search, copy and swipe to delete
+- **Open links** found in a notification, or jump straight to the app that sent it
+- **Keep for** 1 day, a week, 30 or 90 days, a year, or forever
+- **Exclude apps** you don't care about
+- **Statistics**: totals, the last 7 days, busiest hours, top apps
+- **Export, import and clear** your history as a JSON file
+- **Material 3 Expressive**: shape-morphing accents, spring motion, a floating pill navigation bar, light and dark themes, wallpaper colors or 8 seed colors
+- **Private**: no account, no analytics, no network; nothing leaves your device ([privacy](PRIVACY.md))
 
-## Platforms
+## Install
 
-| Platform | How notifications are captured |
-| --- | --- |
-| Android | `NotificationListenerService`, in its own light process, even when the app is closed |
-| Linux | Listens to `org.freedesktop.Notifications` on the session D-Bus (needs `dbus-monitor`) while Pings runs |
-| Windows | Reads the Windows notification database while Pings runs (experimental) |
+Download the latest build from [Releases](https://github.com/ChoiceZero/pings/releases):
+
+| Platform | File | How notifications are captured |
+| --- | --- | --- |
+| Android 7+ | `pings-*-android-arm64-v8a.apk` (most phones), `armeabi-v7a`, `x86_64` | A `NotificationListenerService` in its own light process, even when the app is closed |
+| Linux x64 | `pings-*-linux-x64.tar.gz` | Listens to `org.freedesktop.Notifications` on the session D-Bus (needs `dbus-monitor`) while Pings runs |
+| Windows x64 | `pings-*-windows-x64.zip` | Reads the Windows notification database while Pings runs (experimental) |
 
 ### Android setup
 
-Open **Settings → Permissions** and grant **Notification access** and **No battery optimization**.
-On Android 13+ a sideloaded app may need **App info → ⋮ → Allow restricted settings** first,
-or use **Grant everything with Shizuku**.
+Open **Settings → Permissions** in Pings and grant:
 
-## Download
+1. **Notification access**: required to save notifications.
+2. **No battery optimization**: keeps Pings alive in the background.
 
-Get the APK, Linux tarball or Windows zip from [Releases](https://github.com/ChoiceZero/pings/releases).
+On Android 13+ a sideloaded app may first need **App info → ⋮ → Allow restricted settings**.
+With [Shizuku](https://shizuku.rikka.app/) running, **Grant everything with Shizuku** does all of it in one tap.
 
 ## Build
 
+Needs [Flutter](https://flutter.dev) 3.50+.
+
 ```sh
 flutter test
-flutter build apk --split-per-abi   # or: linux, windows
+flutter build apk --split-per-abi   # or: flutter build linux / windows
 ```
 
 ## Releasing
 
-Push a tag: `v1.2.0` publishes a release, `v1.2.0-beta.1` a prerelease.
-Running the **Release** workflow by hand publishes a prerelease of the current commit.
-Set `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets to sign the APKs; without them they are signed with a debug key.
+Push a tag: `v1.2.0` publishes a release, `v1.2.0-beta.1` (any `-` suffix) a prerelease.
+Running the **Release** workflow by hand on `main` publishes a prerelease of that commit.
+
+APKs are signed with the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets when they are set, and with a debug key otherwise.
+
+## Support
+
+Found a bug or have an idea? [Open an issue](https://github.com/ChoiceZero/pings/issues).
+Like Pings? [Sponsor the developer](https://github.com/sponsors/ChoiceZero).
 
 ## License
 
-[MIT](LICENSE) · [Privacy](PRIVACY.md)
+[MIT](LICENSE) © ChoiceZero · [Privacy](PRIVACY.md)

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
 /// One notification row. The Android listener writes the same schema natively
@@ -128,5 +130,76 @@ class Db {
       counts[DateTime.fromMillisecondsSinceEpoch(r['time'] as int).hour]++;
     }
     return counts;
+  }
+
+  /// Every saved notification and exclusion as JSON (see [importJson]).
+  String exportJson() => const JsonEncoder.withIndent(' ').convert({
+        'app': 'pings',
+        'version': 1,
+        'notifications': [
+          for (final r in _db.select(
+              'SELECT app, app_name, title, body, time FROM notifications ORDER BY time'))
+            {
+              'app': r['app'],
+              'appName': r['app_name'],
+              'title': r['title'],
+              'body': r['body'],
+              'time': r['time'],
+            },
+        ],
+        'excluded': [
+          for (final r in _db.select('SELECT app FROM excluded')) r['app'],
+        ],
+      });
+
+  /// Merges an [exportJson] file; skips rows already saved. Returns rows added.
+  /// Throws [FormatException] on anything that is not a Pings export.
+  int importJson(String json) {
+    final data = jsonDecode(json);
+    if (data is! Map || data['app'] != 'pings' || data['notifications'] is! List) {
+      throw const FormatException('Not a Pings export');
+    }
+    final rows = [
+      for (final n in data['notifications'] as List)
+        if (n is Map &&
+            n['app'] is String &&
+            n['appName'] is String &&
+            n['title'] is String &&
+            n['body'] is String &&
+            n['time'] is int &&
+            // DateTime's range; anything else would break every later read.
+            (n['time'] as int).abs() <= 8640000000000000)
+          [n['app'], n['appName'], n['title'], n['body'], n['time']]
+        else
+          throw const FormatException('Bad notification entry'),
+    ];
+    var added = 0;
+    final days = retentionDays;
+    final cutoff = days > 0
+        ? DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch
+        : null;
+    // IMMEDIATE: take the write lock up front so the listener can't invalidate our snapshot.
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      for (final r in rows) {
+        if (cutoff != null && (r[4] as int) < cutoff) continue; // retention would prune it
+        if (_db.select(
+            'SELECT 1 FROM notifications WHERE app=? AND time=? AND title=? AND body=?',
+            [r[0], r[4], r[2], r[3]]).isNotEmpty) {
+          continue;
+        }
+        _db.execute(
+            'INSERT INTO notifications(app, app_name, title, body, time) VALUES(?,?,?,?,?)', r);
+        added++;
+      }
+      for (final a in data['excluded'] is List ? data['excluded'] as List : const []) {
+        if (a is String) setExcluded(a, true);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+    return added;
   }
 }

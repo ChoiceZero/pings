@@ -35,6 +35,10 @@ class MainActivity : FlutterActivity() {
                 "openAppInfo" -> start(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
                 ).also { result.success(null) }
+                "openApp" -> result.success(
+                    packageManager.getLaunchIntentForPackage(call.arguments as String)
+                        ?.let { start(it).isSuccess } ?: false
+                )
                 "shizukuGrant" -> Thread { // shell commands block; keep them off the UI thread
                     val r = runCatching { shizukuGrant() }.getOrElse { "error: ${it.message}" }
                     runOnUiThread { result.success(r) }

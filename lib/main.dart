@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -9,16 +10,26 @@ import 'db.dart';
 import 'history.dart';
 import 'settings.dart';
 import 'stats.dart';
+import 'ui.dart';
 
 late final Db db;
+
+/// App support dir; on Android NotifListener.kt also writes icons/ here.
+late final String dataDir;
 String captureStatus = '';
 
 /// Bumped when theme settings change so the app rebuilds.
 final themeChanged = ValueNotifier(0);
 
 const seeds = [
-  Color(0xFF16A34A), Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFFDB2777),
-  Color(0xFFDC2626), Color(0xFFEA580C), Color(0xFFCA8A04), Color(0xFF0D9488),
+  Color(0xFF16A34A),
+  Color(0xFF2563EB),
+  Color(0xFF7C3AED),
+  Color(0xFFDB2777),
+  Color(0xFFDC2626),
+  Color(0xFFEA580C),
+  Color(0xFFCA8A04),
+  Color(0xFF0D9488),
 ];
 
 Future<void> main() async {
@@ -26,7 +37,8 @@ Future<void> main() async {
   final dir = await getApplicationSupportDirectory();
   await dir.create(recursive: true);
   // On Android this is filesDir, where NotifListener.kt writes the same file.
-  db = Db('${dir.path}${Platform.pathSeparator}pings.db');
+  dataDir = dir.path;
+  db = Db('$dataDir${Platform.pathSeparator}pings.db');
   if (!Platform.isAndroid) captureStatus = startDesktopCapture(db);
   runApp(const PingsApp());
 }
@@ -36,26 +48,71 @@ class PingsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: themeChanged,
-        builder: (context, _, _) => DynamicColorBuilder(
-          builder: (light, dark) {
-            final useDynamic = db.get('dynamic') != '0';
-            final seed = Color(int.tryParse(db.get('seed') ?? '') ?? seeds.first.toARGB32());
-            ThemeData theme(Brightness b, ColorScheme? dyn) => ThemeData(
-                  colorScheme: (useDynamic ? dyn?.harmonized() : null) ??
-                      ColorScheme.fromSeed(seedColor: seed, brightness: b),
-                );
-            return MaterialApp(
-              title: 'Pings',
-              debugShowCheckedModeBanner: false,
-              theme: theme(Brightness.light, light),
-              darkTheme: theme(Brightness.dark, dark),
-              themeMode: ThemeMode.values.byName(db.get('theme_mode') ?? 'system'),
-              home: const Home(),
-            );
-          },
-        ),
-      );
+    valueListenable: themeChanged,
+    builder: (context, _, _) => DynamicColorBuilder(
+      builder: (light, dark) {
+        final useDynamic = db.get('dynamic') != '0';
+        final seed = Color(
+          int.tryParse(db.get('seed') ?? '') ?? seeds.first.toARGB32(),
+        );
+        ThemeData theme(Brightness b, ColorScheme? dyn) {
+          final scheme =
+              (useDynamic ? dyn?.harmonized() : null) ??
+              ColorScheme.fromSeed(
+                seedColor: seed,
+                brightness: b,
+                dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+              );
+          const expressive = StyleVariant.material3Expressive;
+          return ThemeData(
+            colorScheme: scheme,
+            typography: Typography.material2025(
+              platform: defaultTargetPlatform,
+              colorScheme: scheme,
+            ),
+            filledButtonTheme: const FilledButtonThemeData(variant: expressive),
+            outlinedButtonTheme: const OutlinedButtonThemeData(
+              variant: expressive,
+            ),
+            textButtonTheme: const TextButtonThemeData(variant: expressive),
+            elevatedButtonTheme: const ElevatedButtonThemeData(
+              variant: expressive,
+            ),
+            iconButtonTheme: const IconButtonThemeData(variant: expressive),
+            floatingActionButtonTheme: const FloatingActionButtonThemeData(
+              variant: expressive,
+            ),
+            listTileTheme: const ListTileThemeData(
+              contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            ),
+            navigationBarTheme: NavigationBarThemeData(
+              height: 76,
+              indicatorShape: const StadiumBorder(),
+            ),
+            bottomSheetTheme: const BottomSheetThemeData(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+              ),
+            ),
+            dialogTheme: const DialogThemeData(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(36)),
+              ),
+            ),
+          );
+        }
+
+        return MaterialApp(
+          title: 'Pings',
+          debugShowCheckedModeBanner: false,
+          theme: theme(Brightness.light, light),
+          darkTheme: theme(Brightness.dark, dark),
+          themeMode: ThemeMode.values.byName(db.get('theme_mode') ?? 'system'),
+          home: const Home(),
+        );
+      },
+    ),
+  );
 }
 
 class Home extends StatefulWidget {
@@ -68,26 +125,103 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   int tab = 0;
 
+  static const _dests = [
+    (Icons.notifications_outlined, Icons.notifications, 'History'),
+    (Icons.insights_outlined, Icons.insights, 'Statistics'),
+    (Icons.settings_outlined, Icons.settings, 'Settings'),
+  ];
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: [const HistoryPage(), const StatsPage(), const SettingsPage()][tab],
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => tab = i),
-          destinations: const [
-            NavigationDestination(
-                icon: Icon(Icons.notifications_outlined),
-                selectedIcon: Icon(Icons.notifications),
-                label: 'History'),
-            NavigationDestination(
-                icon: Icon(Icons.insights_outlined),
-                selectedIcon: Icon(Icons.insights),
-                label: 'Statistics'),
-            NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: 'Settings'),
-          ],
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      extendBody: true, // pages scroll under the floating pill
+      body: [const HistoryPage(), const StatsPage(), const SettingsPage()][tab],
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Material(
+              color: c.surfaceContainerHighest,
+              shape: const StadiumBorder(),
+              elevation: 6,
+              shadowColor: c.shadow.withValues(alpha: 0.4),
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (var i = 0; i < _dests.length; i++)
+                    _NavItem(
+                      icon: _dests[i].$1,
+                      selectedIcon: _dests[i].$2,
+                      label: _dests[i].$3,
+                      selected: tab == i,
+                      onTap: () => setState(() => tab = i),
+                    ),
+                ]),
+              ),
+            ),
+          ]),
         ),
-      );
+      ),
+    );
+  }
+}
+
+/// A pill-shaped M3 Expressive nav item: icon only, or icon and label when selected.
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final IconData icon, selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final fg = selected ? t.colorScheme.onSecondaryContainer : t.colorScheme.onSurfaceVariant;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      inMutuallyExclusiveGroup: true,
+      onTap: onTap,
+      child: Tooltip(
+        message: selected ? '' : label,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: springTime,
+            curve: springCurve,
+            height: 52,
+            padding: EdgeInsets.symmetric(horizontal: selected ? 20 : 18),
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              color: selected ? t.colorScheme.secondaryContainer : Colors.transparent,
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(selected ? selectedIcon : icon, color: fg),
+              AnimatedSize(
+                duration: springTime,
+                curve: springCurve,
+                child: selected
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(label, style: t.textTheme.labelLargeEmphasized?.copyWith(color: fg)),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
