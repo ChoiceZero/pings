@@ -1,0 +1,132 @@
+import 'package:sqlite3/sqlite3.dart';
+
+/// One notification row. The Android listener writes the same schema natively
+/// (see NotifListener.kt), so keep both in sync.
+class Ping {
+  Ping(this.id, this.app, this.appName, this.title, this.body, this.time);
+  final int id;
+  final String app, appName, title, body;
+  final DateTime time;
+}
+
+const schema = '''
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app TEXT NOT NULL, app_name TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL, time INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notifications_time ON notifications(time);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS excluded(app TEXT PRIMARY KEY);
+''';
+
+class Db {
+  Db(String path) : _db = sqlite3.open(path) {
+    _db.execute('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;');
+    _db.execute(schema);
+    prune();
+  }
+  final Database _db;
+
+  String? get(String key) {
+    final r = _db.select('SELECT value FROM settings WHERE key=?', [key]);
+    return r.isEmpty ? null : r.first['value'] as String;
+  }
+
+  void set(String key, String value) => _db.execute(
+      'INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [key, value]);
+
+  /// Retention in days; 0 keeps everything.
+  int get retentionDays => int.tryParse(get('retention_days') ?? '') ?? 30;
+
+  void prune() {
+    final days = retentionDays;
+    if (days <= 0) return;
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    _db.execute('DELETE FROM notifications WHERE time < ?',
+        [cutoff.millisecondsSinceEpoch]);
+  }
+
+  /// Returns false when the app is excluded or the ping repeats the last one.
+  bool insert(String app, String appName, String title, String body,
+      [DateTime? time]) {
+    if (isExcluded(app) || (title.isEmpty && body.isEmpty)) return false;
+    final last = _db.select(
+        'SELECT title, body FROM notifications WHERE app=? ORDER BY id DESC LIMIT 1',
+        [app]);
+    if (last.isNotEmpty &&
+        last.first['title'] == title &&
+        last.first['body'] == body) {
+      return false;
+    }
+    _db.execute(
+        'INSERT INTO notifications(app, app_name, title, body, time) VALUES(?,?,?,?,?)',
+        [app, appName, title, body, (time ?? DateTime.now()).millisecondsSinceEpoch]);
+    return true;
+  }
+
+  int get lastId =>
+      _db.select('SELECT COALESCE(MAX(id), 0) AS m FROM notifications').first['m']
+          as int;
+
+  // shortcut: loads at most `limit` rows, add paging if users keep >5k pings.
+  List<Ping> list({String query = '', int limit = 5000}) {
+    final q = '%$query%';
+    return _db
+        .select(
+            'SELECT * FROM notifications WHERE title LIKE ?1 OR body LIKE ?1 OR app_name LIKE ?1 '
+            'ORDER BY time DESC LIMIT ?2',
+            [q, limit])
+        .map((r) => Ping(r['id'] as int, r['app'] as String,
+            r['app_name'] as String, r['title'] as String, r['body'] as String,
+            DateTime.fromMillisecondsSinceEpoch(r['time'] as int)))
+        .toList();
+  }
+
+  void delete(int id) => _db.execute('DELETE FROM notifications WHERE id=?', [id]);
+  void clear() => _db.execute('DELETE FROM notifications');
+
+  /// Every app ever seen or excluded: (app, name, count).
+  List<(String, String, int)> apps() => _db
+      .select('SELECT app, COALESCE(MAX(CASE WHEN id IS NOT NULL THEN app_name END), app) AS name, '
+          'COUNT(id) AS n FROM '
+          '(SELECT app, app_name, id FROM notifications UNION ALL SELECT app, app, NULL FROM excluded) '
+          'GROUP BY app ORDER BY n DESC, name')
+      .map((r) => (r['app'] as String, r['name'] as String, r['n'] as int))
+      .toList();
+
+  bool isExcluded(String app) =>
+      _db.select('SELECT 1 FROM excluded WHERE app=?', [app]).isNotEmpty;
+
+  void setExcluded(String app, bool excluded) => _db.execute(
+      excluded
+          ? 'INSERT OR IGNORE INTO excluded(app) VALUES(?)'
+          : 'DELETE FROM excluded WHERE app=?',
+      [app]);
+
+  /// Ping counts for the last [days] days, oldest first.
+  List<int> perDay(int days) {
+    final today = DateTime.now();
+    final start = DateTime(today.year, today.month, today.day - days + 1);
+    final counts = List.filled(days, 0);
+    for (final r in _db.select(
+        'SELECT time FROM notifications WHERE time >= ?',
+        [start.millisecondsSinceEpoch])) {
+      final t = DateTime.fromMillisecondsSinceEpoch(r['time'] as int);
+      // Calendar-day diff, safe across DST changes.
+      final i = DateTime.utc(t.year, t.month, t.day)
+          .difference(DateTime.utc(start.year, start.month, start.day))
+          .inDays;
+      if (i >= 0 && i < days) counts[i]++;
+    }
+    return counts;
+  }
+
+  /// Ping counts per hour of day (0-23), all time.
+  List<int> perHour() {
+    final counts = List.filled(24, 0);
+    for (final r in _db.select('SELECT time FROM notifications')) {
+      counts[DateTime.fromMillisecondsSinceEpoch(r['time'] as int).hour]++;
+    }
+    return counts;
+  }
+}
