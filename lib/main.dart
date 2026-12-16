@@ -83,11 +83,6 @@ class PingsApp extends StatelessWidget {
             navigationBarTheme: NavigationBarThemeData(
               height: 76,
               indicatorShape: const StadiumBorder(),
-              labelTextStyle: WidgetStateProperty.resolveWith(
-                (s) => s.contains(WidgetState.selected)
-                    ? const TextStyle(fontWeight: FontWeight.w700)
-                    : null,
-              ),
             ),
             bottomSheetTheme: const BottomSheetThemeData(
               shape: RoundedRectangleBorder(

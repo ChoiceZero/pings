@@ -180,23 +180,26 @@ class _Bars extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: values[i] / peak),
-                        duration: springTime,
-                        curve: springCurve,
-                        builder: (context, v, _) => Container(
-                          height: max(0, 124 * v) + 8,
-                          margin: EdgeInsets.symmetric(
-                            horizontal: values.length > 12 ? 1.5 : 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: highlightLast && i == values.length - 1
-                                ? c.tertiary
-                                : values[i] == 0
-                                ? c.surfaceContainerHighest
-                                : c.primary,
-                            borderRadius: BorderRadius.circular(
-                              values.length > 12 ? 4 : 12,
+                      // Flexible: the bar gives way to the label at large font scales.
+                      Flexible(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: values[i] / peak),
+                          duration: springTime,
+                          curve: springCurve,
+                          builder: (context, v, _) => Container(
+                            height: max(0, 124 * v) + 8,
+                            margin: EdgeInsets.symmetric(
+                              horizontal: values.length > 12 ? 1.5 : 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: highlightLast && i == values.length - 1
+                                  ? c.tertiary
+                                  : values[i] == 0
+                                  ? c.surfaceContainerHighest
+                                  : c.primary,
+                              borderRadius: BorderRadius.circular(
+                                values.length > 12 ? 4 : 12,
+                              ),
                             ),
                           ),
                         ),
@@ -205,7 +208,8 @@ class _Bars extends StatelessWidget {
                       Text(
                         labels[i],
                         style: Theme.of(context).textTheme.labelSmallEmphasized,
-                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
                       ),
                     ],
                   ),

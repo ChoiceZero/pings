@@ -64,8 +64,8 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
 
   test('groupByDay: header per day, positions within the day', () {
     final now = DateTime.now();
-    Ping at(DateTime t) => Ping(0, 'a', 'A', 't', 'b', t);
-    final rows = groupByDay([at(now), at(now), at(now.subtract(const Duration(days: 1)))]);
+    Ping at(int dayOffset) => Ping(0, 'a', 'A', 't', 'b', DateTime(now.year, now.month, now.day + dayOffset, 12));
+    final rows = groupByDay([at(0), at(0), at(-1)]);
     expect(rows.map((r) => r.header ?? '${r.i}/${r.n}'), ['Today', '0/2', '1/2', 'Yesterday', '0/1']);
   });
 }

@@ -254,7 +254,8 @@ class _Swatch extends StatelessWidget {
     label: 'Theme color',
     selected: selected,
     button: true,
-    child: GestureDetector(
+    child: InkWell(
+      customBorder: const CircleBorder(),
       onTap: onTap,
       child: SizedBox.square(
         dimension: 56,
