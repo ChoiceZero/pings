@@ -63,6 +63,7 @@ Running the **Release** workflow by hand on `main` publishes a prerelease of tha
 
 APKs are signed with the release key from the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` secrets (a debug key only if they are missing, e.g. in forks).
 Release certificate SHA-256: `BE:8A:06:E7:DD:DF:36:54:5A:42:92:5D:72:80:A3:2F:5D:D7:B1:3B:D9:64:A9:A4:ED:16:F1:A2:B8:90:85:92`.
+Upgrading from a debug-signed build needs a one-time reinstall: export your history in Settings → Data, uninstall, install the new APK, then import.
 
 ## Support
 

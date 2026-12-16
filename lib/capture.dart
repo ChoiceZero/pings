@@ -182,10 +182,10 @@ Future<void> _cacheIcon(String app, Future<void> Function(String out) write) asy
 /// A PNG for a Notify call's app_icon (path, file:// URI or theme name), else looked up by app name.
 String? linuxIconPath(String icon, String app, String home, {bool Function(String)? exists}) {
   final ok = exists ?? (String p) => File(p).existsSync();
-  final direct = icon.startsWith('file://') ? Uri.parse(icon).toFilePath() : icon;
-  if (direct.startsWith('/')) return direct.endsWith('.png') && ok(direct) ? direct : null;
+  // Theme and app-name icons first: Electron apps and browsers send per-message
+  // avatars as a file path, which would otherwise stick as the app's icon.
   final names = {icon, app.toLowerCase(), app.toLowerCase().replaceAll(' ', '-')}
-    ..removeWhere((n) => n.isEmpty || n.contains('/'));
+    ..removeWhere((n) => n.isEmpty || n.contains('/') || n.startsWith('file:'));
   const sizes = ['64x64', '48x48', '128x128', '96x96', '256x256', '32x32'];
   final bases = [
     '$home/.local/share/icons',
@@ -201,51 +201,72 @@ String? linuxIconPath(String icon, String app, String home, {bool Function(Strin
     }
     if (ok('/usr/share/pixmaps/$n.png')) return '/usr/share/pixmaps/$n.png';
   }
-  return null;
+  final uri = icon.startsWith('file:') ? Uri.tryParse(icon) : null;
+  final direct = uri == null ? icon : (uri.host.isEmpty ? Uri.decodeFull(uri.path) : '');
+  return direct.startsWith('/') && direct.endsWith('.png') && ok(direct) ? direct : null;
 }
 
 const _knownFolders = {
   '{6D809377-6AF0-444B-8957-A3773F02200E}': 'ProgramW6432',
   '{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}': 'ProgramFiles(x86)',
+  '{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}': 'LOCALAPPDATA',
   '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}': 'SystemRoot', // + \System32 below
   '{F38BF404-1D43-42F2-9305-67DE0B28FC23}': 'SystemRoot',
 };
 
-// shortcut: Store (MSIX) apps without a toast logo get no icon; read their AppxManifest if needed.
-/// The toast's logo image if it is a local file, else the .exe behind a Win32 AUMID
-/// such as `{6D809377-...}\App\app.exe`.
+// Local drive paths only: opening a UNC path would leak the user's NTLM credentials.
+final _localDrive = RegExp(r'^[A-Za-z]:\\');
+
+// shortcut: Store (MSIX) and custom-AUMID (Squirrel) apps without a toast logo get no icon;
+// read their AppxManifest / shortcut if users miss them.
+/// A local image from the toast's appLogoOverride, else the .exe behind a Win32 AUMID
+/// such as `{6D809377-...}\App\app.exe`. Only the AUMID can yield an .exe.
 String? windowsIconSource(String payload, String aumid, Map<String, String> env) {
   for (final tag in RegExp(r'<image\b[^>]*>').allMatches(payload)) {
     if (!tag[0]!.contains('appLogoOverride')) continue;
-    final src = RegExp(r'src="([^"]+)"').firstMatch(tag[0]!)?[1];
-    if (src == null) continue;
-    if (src.startsWith('file:')) return Uri.parse(src).toFilePath(windows: true);
-    if (RegExp(r'^[A-Za-z]:\\').hasMatch(src)) return src;
+    final raw = RegExp(r'''src=["']([^"']+)["']''').firstMatch(tag[0]!)?[1];
+    if (raw == null) continue;
+    final src = raw.replaceAll('&amp;', '&');
+    final uri = src.startsWith('file:') ? Uri.tryParse(src) : null;
+    final path = uri == null
+        ? src
+        : uri.host.isEmpty
+            ? Uri.decodeFull(uri.path).replaceFirst('/', '').replaceAll('/', r'\')
+            : '';
+    if (_localDrive.hasMatch(path) &&
+        RegExp(r'\.(png|jpe?g|gif|bmp)$', caseSensitive: false).hasMatch(path)) {
+      return path;
+    }
   }
   final m = RegExp(r'^(\{[0-9A-Fa-f-]+\})\\(.+\.exe)$', caseSensitive: false).firstMatch(aumid);
   if (m != null) {
     final guid = m[1]!.toUpperCase();
     final root = env[_knownFolders[guid]];
     if (root == null) return null;
-    final sys = guid == '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}' ? '\\System32' : '';
+    final sys = guid == '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}' ? r'\System32' : '';
     return '$root$sys\\${m[2]}';
   }
-  return RegExp(r'^[A-Za-z]:\\.+\.exe$', caseSensitive: false).hasMatch(aumid) ? aumid : null;
+  return _localDrive.hasMatch(aumid) && aumid.toLowerCase().endsWith('.exe') ? aumid : null;
 }
 
 Future<void> _windowsIconToPng(String src, String out) async {
   if (!src.toLowerCase().endsWith('.exe')) {
-    await File(src).copy(out); // toast logos are png/jpg; Image.file sniffs the format
+    await File(src).copy(out); // toast logos are png/jpg/...; Image.file sniffs the format
     return;
   }
-  String q(String s) => "'${s.replaceAll("'", "''")}'";
-  final r = await Process.run('powershell', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    'Add-Type -AssemblyName System.Drawing; '
-        '[System.Drawing.Icon]::ExtractAssociatedIcon(${q(src)}).ToBitmap()'
-        '.Save(${q(out)}, [System.Drawing.Imaging.ImageFormat]::Png)',
-  ]);
+  // Paths go in as environment variables, never into the script text: they come
+  // from other apps' notifications and PowerShell has many quote characters.
+  final r = await Process.run(
+    'powershell',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      r'Add-Type -AssemblyName System.Drawing; '
+          r'[System.Drawing.Icon]::ExtractAssociatedIcon($env:PINGS_SRC).ToBitmap()'
+          r'.Save($env:PINGS_OUT, [System.Drawing.Imaging.ImageFormat]::Png)',
+    ],
+    environment: {'PINGS_SRC': src, 'PINGS_OUT': out},
+  );
   if (r.exitCode != 0) throw ProcessException('powershell', [], '${r.stderr}', r.exitCode);
 }
