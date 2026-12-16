@@ -25,7 +25,7 @@ void main() {
 
   test('dbus-monitor Notify parsing, incl. multi-line body', () {
     final got = <List<String>>[];
-    final p = DbusNotifyParser((a, t, b) => got.add([a, t, b]));
+    final p = DbusNotifyParser((a, i, t, b) => got.add([a, i, t, b]));
     const out = '''
 signal time=1 sender=org.freedesktop.DBus -> destination=:1.9 path=/x; interface=x; member=NameAcquired
    string ":1.9"
@@ -49,8 +49,8 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
 ''';
     out.split('\n').forEach(p.add);
     expect(got, [
-      ['notify-send', 'Hello', 'line one\nline two'],
-      ['Firefox', 'Title', ''],
+      ['notify-send', '', 'Hello', 'line one\nline two'],
+      ['Firefox', 'icon', 'Title', ''],
     ]);
   });
 
@@ -94,5 +94,35 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
         ['https://a.dev/x?y=1', 'http://b.io/p']);
     expect(findLinks('no links here'), isEmpty);
     expect(findLinks('broken http://[x and https://.'), isEmpty);
+  });
+
+  test('linuxIconPath: path, theme name, app-name fallback, PNG only', () {
+    final files = {
+      '/opt/app/logo.png',
+      '/opt/app/logo.svg',
+      '/home/u/.local/share/icons/hicolor/48x48/apps/firefox.png',
+      '/usr/share/pixmaps/telegram-desktop.png',
+    };
+    String? find(String icon, String app) => linuxIconPath(icon, app, '/home/u', exists: files.contains);
+    expect(find('/opt/app/logo.png', 'X'), '/opt/app/logo.png');
+    expect(find('file:///opt/app/logo.png', 'X'), '/opt/app/logo.png');
+    expect(find('/opt/app/logo.svg', 'X'), isNull);
+    expect(find('firefox', 'X'), '/home/u/.local/share/icons/hicolor/48x48/apps/firefox.png');
+    expect(find('', 'Firefox'), '/home/u/.local/share/icons/hicolor/48x48/apps/firefox.png');
+    expect(find('', 'Telegram Desktop'), '/usr/share/pixmaps/telegram-desktop.png');
+    expect(find('', 'nothing'), isNull);
+  });
+
+  test('windowsIconSource: toast logo, Win32 AUMID exe, else null', () {
+    const env = {'ProgramW6432': r'C:\Program Files', 'SystemRoot': r'C:\Windows'};
+    expect(
+        windowsIconSource('<toast><visual><binding><image src="file:///C:/Users/u/logo.png" placement="appLogoOverride"/>'
+            '</binding></visual></toast>', 'App', env),
+        r'C:\Users\u\logo.png');
+    expect(windowsIconSource('', r'{6D809377-6AF0-444B-8957-A3773F02200E}\Discord\Discord.exe', env),
+        r'C:\Program Files\Discord\Discord.exe');
+    expect(windowsIconSource('', r'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe', env),
+        r'C:\Windows\System32\cmd.exe');
+    expect(windowsIconSource('', 'Microsoft.WindowsStore_8wekyb3d8bbwe!App', env), isNull);
   });
 }

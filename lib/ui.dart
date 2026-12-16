@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,11 +44,8 @@ class AppAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Real app icon when the Android listener cached one; otherwise a shaped initial.
-    // Package names only: imported ids could otherwise point outside icons/.
-    final icon = Platform.isAndroid && id != null && RegExp(r'^[\w.]+$').hasMatch(id!)
-        ? File('$dataDir/icons/$id.png')
-        : null;
+    // Real app icon when capture cached one; otherwise a shaped initial.
+    final icon = id == null ? null : iconFile(id!);
     if (icon != null && icon.existsSync()) {
       return Image.file(
         icon,
