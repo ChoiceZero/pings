@@ -1,0 +1,63 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pings/capture.dart';
+import 'package:pings/db.dart';
+
+void main() {
+  test('db skips excluded, empty and repeated pings; prunes old ones', () {
+    final db = Db(':memory:');
+    expect(db.insert('a', 'A', 'hi', 'there'), isTrue);
+    expect(db.insert('a', 'A', 'hi', 'there'), isFalse, reason: 'repeat');
+    expect(db.insert('a', 'A', '', ''), isFalse, reason: 'empty');
+    db.setExcluded('b', true);
+    expect(db.insert('b', 'B', 'x', 'y'), isFalse, reason: 'excluded');
+    expect(db.apps().map((a) => (a.$1, a.$3)), [('a', 1), ('b', 0)]);
+
+    db.insert('a', 'A', 'old', '', DateTime.now().subtract(const Duration(days: 40)));
+    expect(db.perDay(7).last, 1);
+    db.prune(); // default retention 30 days
+    expect(db.list().map((p) => p.title), ['hi']);
+    db.set('retention_days', '0');
+    db.insert('a', 'A', 'older', '', DateTime(2000));
+    db.prune();
+    expect(db.list().length, 2);
+  });
+
+  test('dbus-monitor Notify parsing, incl. multi-line body', () {
+    final got = <List<String>>[];
+    final p = DbusNotifyParser((a, t, b) => got.add([a, t, b]));
+    const out = '''
+signal time=1 sender=org.freedesktop.DBus -> destination=:1.9 path=/x; interface=x; member=NameAcquired
+   string ":1.9"
+method call time=2 sender=:1.5 -> destination=:1.2 serial=7 path=/org/freedesktop/Notifications; interface=org.freedesktop.Notifications; member=Notify
+   string "notify-send"
+   uint32 0
+   string ""
+   string "Hello"
+   string "line one
+line two"
+   array [
+   ]
+   int32 -1
+method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedesktop/Notifications; interface=org.freedesktop.Notifications; member=Notify
+   string "Firefox"
+   uint32 3
+   string "icon"
+   string "Title"
+   string ""
+   array [
+''';
+    out.split('\n').forEach(p.add);
+    expect(got, [
+      ['notify-send', 'Hello', 'line one\nline two'],
+      ['Firefox', 'Title', ''],
+    ]);
+  });
+
+  test('toast XML text extraction', () {
+    expect(
+        toastTexts('<toast><visual><binding template="ToastGeneric">'
+            '<text id="1">Mail &amp; more</text><text>Body</text><text></text>'
+            '</binding></visual></toast>'),
+        ['Mail & more', 'Body']);
+  });
+}

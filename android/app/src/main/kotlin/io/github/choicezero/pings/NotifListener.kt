@@ -1,0 +1,64 @@
+package io.github.choicezero.pings
+
+import android.app.Notification
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import java.io.File
+
+/**
+ * Saves every posted notification to the same SQLite file the Flutter UI reads (lib/db.dart).
+ * Runs in its own process (see manifest): two SQLite libraries in one process break file locks.
+ */
+class NotifListener : NotificationListenerService() {
+    private val db by lazy { open(this) }
+    private val names = HashMap<String, String>()
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        // Ongoing (media, downloads) and group summaries repeat what other pings already say.
+        if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val e = n.extras
+        val title = e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = (e.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        val app = sbn.packageName
+        val name = names.getOrPut(app) {
+            runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString() }
+                .getOrDefault(app)
+        }
+        runCatching { insert(db, app, name, title, body, sbn.postTime) }
+    }
+
+    companion object {
+        fun open(ctx: Context): SQLiteDatabase =
+            SQLiteDatabase.openOrCreateDatabase(File(ctx.filesDir, "pings.db"), null).apply {
+                enableWriteAheadLogging()
+                // Same schema as lib/db.dart.
+                execSQL("CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, app_name TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, time INTEGER NOT NULL)")
+                execSQL("CREATE INDEX IF NOT EXISTS notifications_time ON notifications(time)")
+                execSQL("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                execSQL("CREATE TABLE IF NOT EXISTS excluded(app TEXT PRIMARY KEY)")
+            }
+
+        /** Mirrors Db.insert in lib/db.dart: skips excluded apps, empty and repeated pings. */
+        fun insert(db: SQLiteDatabase, app: String, name: String, title: String, body: String, time: Long) {
+            if (title.isEmpty() && body.isEmpty()) return
+            if (db.rawQuery("SELECT 1 FROM excluded WHERE app=?", arrayOf(app)).use { it.moveToFirst() }) return
+            val repeat = db.rawQuery(
+                "SELECT title, body FROM notifications WHERE app=? ORDER BY id DESC LIMIT 1", arrayOf(app)
+            ).use { it.moveToFirst() && it.getString(0) == title && it.getString(1) == body }
+            if (repeat) return
+            db.execSQL(
+                "INSERT INTO notifications(app, app_name, title, body, time) VALUES(?,?,?,?,?)",
+                arrayOf<Any>(app, name, title, body, time)
+            )
+            val days = db.rawQuery("SELECT value FROM settings WHERE key='retention_days'", null)
+                .use { if (it.moveToFirst()) it.getString(0).toIntOrNull() else null } ?: 30
+            if (days > 0) {
+                db.execSQL("DELETE FROM notifications WHERE time < ?", arrayOf<Any>(System.currentTimeMillis() - days * 86_400_000L))
+            }
+        }
+    }
+}
