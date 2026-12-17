@@ -37,6 +37,33 @@ Download the latest build from [Releases](https://github.com/ChoiceZero/pings/re
 
 On Linux, extract the tarball anywhere and run `pings`. On first start it adds itself to your app menu (`~/.local/share/applications`) so the window gets its icon on Wayland.
 
+### Installing the APK on Android
+
+Opening the APK from a browser or file manager may show **"App blocked to protect your device"** with only an **OK** button.
+That is Google Play Protect's fraud protection: it blocks sideloaded apps that ask for notification access, whatever the app does.
+Pings needs that access to work, so install it one of these ways instead:
+
+**With a computer (adb)**
+
+1. On the phone, enable **Developer options** (tap **Build number** 7 times), then **USB debugging**.
+2. Connect the phone by USB and accept the prompt on the phone.
+3. Run `adb install pings-*-android-arm64-v8a.apk`.
+
+To skip the cable on Android 11+, use **Wireless debugging → Pair device with pairing code**, then `adb pair <ip:port>` and `adb connect <ip:port>` before `adb install`.
+
+**With Shizuku (no computer once Shizuku runs)**
+
+1. Start [Shizuku](https://shizuku.rikka.app/).
+2. Open the APK with an installer that can use Shizuku, such as [InstallerX Revived](https://github.com/wxxsfxyzm/InstallerX-Revived), and pick Shizuku as the install method.
+
+**By pausing Play Protect**
+
+1. Open **Play Store → profile picture → Play Protect → ⚙** and turn off **Scan apps with Play Protect**.
+2. Install the APK.
+3. Turn **Scan apps with Play Protect** back on.
+
+Updates of a signed release install over the previous one; they may need the same steps.
+
 ### Android setup
 
 Open **Settings → Permissions** in Pings and grant:
