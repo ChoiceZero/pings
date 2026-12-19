@@ -16,8 +16,11 @@
 
 ## Features
 
+- **Setup** on first start walks you through the permissions Pings needs
 - **History** of every notification, grouped by day, with app icons, search, copy and swipe to delete
-- **Open links** found in a notification, or jump straight to the app that sent it
+- **Already there**: on Android, notifications still in the shade when Pings gets access are saved too
+- **Filter** by app and by date range
+- **Open links** found in a notification in an in-app browser tab, or jump straight to the app that sent it
 - **Keep for** 1 day, a week, 30 or 90 days, a year, or forever
 - **Exclude apps** you don't care about
 - **Statistics**: totals, the last 7 days, busiest hours, top apps

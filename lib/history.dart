@@ -82,6 +82,9 @@ class HistoryPage extends StatefulWidget {
 
 class _HistoryPageState extends State<HistoryPage> {
   String query = '';
+  (String, String)? app; // (id, name)
+  DateTimeRange? range;
+  bool get filtered => query.isNotEmpty || app != null || range != null;
   late List<Ping> pings = db.list();
   late List<DayRow> rows = groupByDay(pings);
   late int lastId = db.lastId;
@@ -104,7 +107,14 @@ class _HistoryPageState extends State<HistoryPage> {
 
   void reload() => setState(() {
     lastId = db.lastId;
-    pings = db.list(query: query);
+    final r = range;
+    pings = db.list(
+      query: query,
+      app: app?.$1,
+      from: r?.start,
+      // The picker gives whole days; include all of the end day.
+      to: r == null ? null : DateTime(r.end.year, r.end.month, r.end.day + 1),
+    );
     rows = groupByDay(pings);
   });
 
@@ -121,10 +131,11 @@ class _HistoryPageState extends State<HistoryPage> {
         ),
       ],
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(76),
+        preferredSize: const Size.fromHeight(124),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: SearchBar(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Column(children: [
+            SearchBar(
             hintText: 'Search notifications',
             leading: const Icon(Icons.search),
             elevation: const WidgetStatePropertyAll(0),
@@ -136,6 +147,39 @@ class _HistoryPageState extends State<HistoryPage> {
               reload();
             },
           ),
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(top: 8),
+                children: [
+                  InputChip(
+                    avatar: const Icon(Icons.apps),
+                    label: Text(app?.$2 ?? 'App'),
+                    selected: app != null,
+                    showCheckmark: false,
+                    onPressed: pickApp,
+                    onDeleted: app == null ? null : () {
+                      app = null;
+                      reload();
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  InputChip(
+                    avatar: const Icon(Icons.date_range),
+                    label: Text(range == null ? 'Date' : rangeLabel(range!)),
+                    selected: range != null,
+                    showCheckmark: false,
+                    onPressed: pickRange,
+                    onDeleted: range == null ? null : () {
+                      range = null;
+                      reload();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ]),
         ),
       ),
       slivers: [
@@ -145,7 +189,7 @@ class _HistoryPageState extends State<HistoryPage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (query.isEmpty)
+                if (!filtered)
                   LoadingIndicator.contained(
                     constraints: const BoxConstraints.tightFor(
                       width: 120,
@@ -161,14 +205,14 @@ class _HistoryPageState extends State<HistoryPage> {
                   ),
                 const SizedBox(height: 24),
                 Text(
-                  query.isEmpty ? 'Listening…' : 'No matches',
+                  !filtered ? 'Listening…' : 'No matches',
                   style: t.textTheme.headlineSmallEmphasized,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  query.isEmpty
+                  !filtered
                       ? 'New notifications land here'
-                      : 'Try other words',
+                      : 'Try other words or filters',
                   style: t.textTheme.bodyLarge?.copyWith(
                     color: t.colorScheme.onSurfaceVariant,
                   ),
@@ -307,7 +351,7 @@ class _HistoryPageState extends State<HistoryPage> {
                       avatar: const Icon(Icons.link),
                       label: Text(Uri.parse(url).host, overflow: TextOverflow.ellipsis),
                       tooltip: url,
-                      onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                      onPressed: () => openLink(url),
                     ),
                   if (Platform.isAndroid)
                     FilledButton.icon(
@@ -352,6 +396,50 @@ class _HistoryPageState extends State<HistoryPage> {
     },
   );
 
+  Future<void> pickApp() async {
+    final apps = db.apps().where((a) => a.$3 > 0).toList();
+    final picked = await showModalBottomSheet<(String, String)>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final (id, name, n) in apps)
+                ListTile(
+                  leading: AppAvatar(name, id: id),
+                  title: Text(name),
+                  subtitle: Text('$n saved'),
+                  selected: id == app?.$1,
+                  onTap: () => Navigator.pop(context, (id, name)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      app = picked;
+      reload();
+    }
+  }
+
+  Future<void> pickRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+      initialDateRange: range,
+    );
+    if (picked != null) {
+      range = picked;
+      reload();
+    }
+  }
+
   Future<void> confirmClear() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -377,3 +465,14 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 }
+
+String rangeLabel(DateTimeRange r) {
+  String d(DateTime t) => '${t.day} ${_months[t.month - 1].substring(0, 3)}';
+  return DateUtils.isSameDay(r.start, r.end) ? d(r.start) : '${d(r.start)} – ${d(r.end)}';
+}
+
+/// Opens a link inside the app (Custom Tab on Android); desktop has no in-app browser.
+Future<void> openLink(String url) => launchUrl(
+      Uri.parse(url),
+      mode: Platform.isAndroid ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication,
+    );

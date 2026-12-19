@@ -18,7 +18,14 @@ class NotifListener : NotificationListenerService() {
     private val db by lazy { open(this) }
     private val names = HashMap<String, String>()
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
+    override fun onNotificationPosted(sbn: StatusBarNotification) = save(sbn, backlog = false)
+
+    // Saves what is already in the shade: on first grant, and after a reboot or app update.
+    override fun onListenerConnected() {
+        runCatching { activeNotifications }.getOrNull()?.forEach { save(it, backlog = true) }
+    }
+
+    private fun save(sbn: StatusBarNotification, backlog: Boolean) {
         val n = sbn.notification
         // Ongoing (media, downloads) and group summaries repeat what other pings already say.
         if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return
@@ -38,7 +45,7 @@ class NotifListener : NotificationListenerService() {
                 packageManager.getApplicationLabel(info).toString()
             }.getOrDefault(app)
         }
-        runCatching { insert(db, app, name, title, body, sbn.postTime) }
+        runCatching { insert(db, app, name, title, body, sbn.postTime, backlog) }
     }
 
     /** Caches the app icon as files/icons/<package>.png for the Flutter UI (lib/ui.dart). */
@@ -64,14 +71,21 @@ class NotifListener : NotificationListenerService() {
                 execSQL("CREATE TABLE IF NOT EXISTS excluded(app TEXT PRIMARY KEY)")
             }
 
-        /** Mirrors Db.insert in lib/db.dart: skips excluded apps, empty and repeated pings. */
-        fun insert(db: SQLiteDatabase, app: String, name: String, title: String, body: String, time: Long) {
+        /**
+         * Mirrors Db.insert in lib/db.dart: skips excluded apps, empty and repeated pings.
+         * [backlog] also skips a ping saved before (same app, time and text), so reconnects add no copies.
+         */
+        fun insert(db: SQLiteDatabase, app: String, name: String, title: String, body: String, time: Long, backlog: Boolean = false) {
             if (title.isEmpty() && body.isEmpty()) return
             if (db.rawQuery("SELECT 1 FROM excluded WHERE app=?", arrayOf(app)).use { it.moveToFirst() }) return
             val repeat = db.rawQuery(
                 "SELECT title, body FROM notifications WHERE app=? ORDER BY id DESC LIMIT 1", arrayOf(app)
             ).use { it.moveToFirst() && it.getString(0) == title && it.getString(1) == body }
             if (repeat) return
+            if (backlog && db.rawQuery(
+                    "SELECT 1 FROM notifications WHERE app=? AND time=? AND title=? AND body=?",
+                    arrayOf(app, time.toString(), title, body)
+                ).use { it.moveToFirst() }) return
             db.execSQL(
                 "INSERT INTO notifications(app, app_name, title, body, time) VALUES(?,?,?,?,?)",
                 arrayOf<Any>(app, name, title, body, time)
