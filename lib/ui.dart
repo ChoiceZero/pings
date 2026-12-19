@@ -117,6 +117,8 @@ class ExpressivePage extends StatelessWidget {
             ),
             child: SliverAppBar.large(
               title: Text(title),
+              // Default 152 leaves a tall empty band above the title.
+              expandedHeight: 112 + (bottom?.preferredSize.height ?? 0),
               actions: actions,
               bottom: bottom,
             ),
