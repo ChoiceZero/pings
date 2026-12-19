@@ -131,7 +131,7 @@ class _HistoryPageState extends State<HistoryPage> {
         ),
       ],
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(124),
+        preferredSize: const Size.fromHeight(116),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: Column(children: [
