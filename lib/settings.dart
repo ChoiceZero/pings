@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'capture.dart';
 import 'history.dart';
@@ -30,29 +29,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  Map<Object?, Object?> status = {};
-  late final AppLifecycleListener lifecycle;
-
-  @override
-  void initState() {
-    super.initState();
-    // Permissions are granted in system screens; re-check when the user comes back.
-    lifecycle = AppLifecycleListener(onResume: refresh);
-    refresh();
-  }
-
-  @override
-  void dispose() {
-    lifecycle.dispose();
-    super.dispose();
-  }
-
-  Future<void> refresh() async {
-    if (!Platform.isAndroid) return;
-    final s = await android.invokeMapMethod<Object?, Object?>('status');
-    if (mounted) setState(() => status = s ?? {});
-  }
-
   void toast(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
@@ -123,69 +99,7 @@ class _SettingsPageState extends State<SettingsPage> {
       slivers: [
         SliverList.list(
           children: [
-            if (Platform.isAndroid)
-              Group(
-                title: 'Permissions',
-                children: [
-                  _Check(
-                    ok: status['listener'] == true,
-                    title: 'Notification access',
-                    subtitle: 'Required to save notifications',
-                    onTap: () => android.invokeMethod('openListener'),
-                  ),
-                  _Check(
-                    ok: status['battery'] == true,
-                    title: 'No battery optimization',
-                    subtitle: 'Keeps Pings running in the background',
-                    onTap: () => android.invokeMethod('openBattery'),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.terminal),
-                    title: const Text('Grant everything with Shizuku'),
-                    subtitle: Text(switch (status['shizuku']) {
-                      'granted' => 'Shizuku ready',
-                      'denied' => 'Tap to allow Pings in Shizuku',
-                      _ => 'Shizuku is not running',
-                    }),
-                    enabled: status['shizuku'] != 'missing',
-                    onTap: () async {
-                      final r = await android.invokeMethod<String>(
-                        'shizukuGrant',
-                      );
-                      await refresh();
-                      if (context.mounted && r != 'granted') {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              r == 'requested'
-                                  ? 'Allow Pings in Shizuku, then tap again'
-                                  : '$r',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.app_settings_alt_outlined),
-                    title: const Text('App info'),
-                    subtitle: const Text(
-                      'Allow background usage and restricted settings',
-                    ),
-                    onTap: () => android.invokeMethod('openAppInfo'),
-                  ),
-                ],
-              )
-            else
-              Group(
-                title: 'Capture',
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.hearing),
-                    title: Text(captureStatus),
-                  ),
-                ],
-              ),
+            const PermissionsGroup(),
             Group(
               title: 'History',
               children: [
@@ -365,6 +279,104 @@ class _Swatch extends StatelessWidget {
   );
 }
 
+/// Android permission checks (re-read on resume), or the desktop capture status.
+/// Shared by Settings and the first-run setup.
+class PermissionsGroup extends StatefulWidget {
+  const PermissionsGroup({super.key});
+
+  @override
+  State<PermissionsGroup> createState() => _PermissionsGroupState();
+}
+
+class _PermissionsGroupState extends State<PermissionsGroup> {
+  Map<Object?, Object?> status = {};
+  late final AppLifecycleListener lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Permissions are granted in system screens; re-check when the user comes back.
+    lifecycle = AppLifecycleListener(onResume: refresh);
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> refresh() async {
+    if (!Platform.isAndroid) return;
+    final s = await android.invokeMapMethod<Object?, Object?>('status');
+    if (mounted) setState(() => status = s ?? {});
+  }
+
+  @override
+  Widget build(BuildContext context) => Platform.isAndroid
+      ? Group(
+        title: 'Permissions',
+        children: [
+          _Check(
+            ok: status['listener'] == true,
+            title: 'Notification access',
+            subtitle: 'Required to save notifications',
+            onTap: () => android.invokeMethod('openListener'),
+          ),
+          _Check(
+            ok: status['battery'] == true,
+            title: 'No battery optimization',
+            subtitle: 'Keeps Pings running in the background',
+            onTap: () => android.invokeMethod('openBattery'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.terminal),
+            title: const Text('Grant everything with Shizuku'),
+            subtitle: Text(switch (status['shizuku']) {
+              'granted' => 'Shizuku ready',
+              'denied' => 'Tap to allow Pings in Shizuku',
+              _ => 'Shizuku is not running',
+            }),
+            enabled: status['shizuku'] != 'missing',
+            onTap: () async {
+              final r = await android.invokeMethod<String>(
+                'shizukuGrant',
+              );
+              await refresh();
+              if (context.mounted && r != 'granted') {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      r == 'requested'
+                          ? 'Allow Pings in Shizuku, then tap again'
+                          : '$r',
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.app_settings_alt_outlined),
+            title: const Text('App info'),
+            subtitle: const Text(
+              'Allow background usage and restricted settings',
+            ),
+            onTap: () => android.invokeMethod('openAppInfo'),
+          ),
+        ],
+      )
+    : Group(
+        title: 'Capture',
+        children: [
+          ListTile(
+            leading: const Icon(Icons.hearing),
+            title: Text(captureStatus),
+          ),
+        ],
+      );
+}
+
 class _Check extends StatelessWidget {
   const _Check({
     required this.ok,
@@ -442,8 +454,7 @@ class AboutPage extends StatelessWidget {
           title: Text(title),
           subtitle: Text(subtitle),
           trailing: const Icon(Icons.open_in_new),
-          onTap: () =>
-              launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+          onTap: () => openLink(url),
         );
     final t = Theme.of(context).textTheme;
     final c = Theme.of(context).colorScheme;
@@ -453,7 +464,7 @@ class AboutPage extends StatelessWidget {
         SliverList.list(
           children: [
             const SizedBox(height: 8),
-            const Center(child: _Logo()),
+            const Center(child: Logo()),
             const SizedBox(height: 20),
             Center(child: Text('Pings', style: t.displaySmallEmphasized)),
             const SizedBox(height: 8),
@@ -550,14 +561,14 @@ class AboutPage extends StatelessWidget {
 }
 
 /// The app mark (assets/icon.svg): a bell on a slowly turning cookie that morphs on tap.
-class _Logo extends StatefulWidget {
-  const _Logo();
+class Logo extends StatefulWidget {
+  const Logo({super.key});
 
   @override
-  State<_Logo> createState() => _LogoState();
+  State<Logo> createState() => _LogoState();
 }
 
-class _LogoState extends State<_Logo> with SingleTickerProviderStateMixin {
+class _LogoState extends State<Logo> with SingleTickerProviderStateMixin {
   late final spin = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 20),

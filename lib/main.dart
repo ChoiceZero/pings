@@ -9,6 +9,7 @@ import 'capture.dart';
 import 'db.dart';
 import 'history.dart';
 import 'settings.dart';
+import 'setup.dart';
 import 'stats.dart';
 import 'ui.dart';
 
@@ -147,7 +148,9 @@ class PingsApp extends StatelessWidget {
           theme: theme(Brightness.light, light),
           darkTheme: theme(Brightness.dark, dark),
           themeMode: ThemeMode.values.byName(db.get('theme_mode') ?? 'system'),
-          home: const Home(),
+          home: db.get('setup_done') == null
+              ? SetupPage(onDone: () => themeChanged.value++)
+              : const Home(),
         );
       },
     ),

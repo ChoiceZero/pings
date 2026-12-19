@@ -24,6 +24,18 @@ void main() {
     expect(db.list().length, 2);
   });
 
+  test('db list filters by app and date range', () {
+    final db = Db(':memory:');
+    db.insert('a', 'A', 'a1', '', DateTime(2026, 12, 1, 10));
+    db.insert('b', 'B', 'b1', '', DateTime(2026, 12, 2, 10));
+    db.insert('a', 'A', 'a2', '', DateTime(2026, 12, 3, 23, 59));
+    expect(db.list(app: 'a').map((p) => p.title), ['a2', 'a1']);
+    expect(db.list(from: DateTime(2026, 12, 2), to: DateTime(2026, 12, 4)).map((p) => p.title),
+        ['a2', 'b1']);
+    expect(db.list(app: 'a', from: DateTime(2026, 12, 2), to: DateTime(2026, 12, 3)), isEmpty);
+    expect(db.list(query: 'a', app: 'b'), isEmpty);
+  });
+
   test('dbus-monitor Notify parsing, incl. multi-line body', () {
     final got = <List<String>>[];
     final p = DbusNotifyParser((a, i, t, b) => got.add([a, i, t, b]));

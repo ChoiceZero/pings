@@ -71,13 +71,16 @@ class Db {
           as int;
 
   // shortcut: loads at most `limit` rows, add paging if users keep >5k pings.
-  List<Ping> list({String query = '', int limit = 5000}) {
+  /// Newest first. Optional [app] and [from] (inclusive) to [to] (exclusive) filters.
+  List<Ping> list(
+      {String query = '', String? app, DateTime? from, DateTime? to, int limit = 5000}) {
     final q = '%$query%';
     return _db
         .select(
-            'SELECT * FROM notifications WHERE title LIKE ?1 OR body LIKE ?1 OR app_name LIKE ?1 '
+            'SELECT * FROM notifications WHERE (title LIKE ?1 OR body LIKE ?1 OR app_name LIKE ?1) '
+            'AND (?3 IS NULL OR app = ?3) AND (?4 IS NULL OR time >= ?4) AND (?5 IS NULL OR time < ?5) '
             'ORDER BY time DESC LIMIT ?2',
-            [q, limit])
+            [q, limit, app, from?.millisecondsSinceEpoch, to?.millisecondsSinceEpoch])
         .map((r) => Ping(r['id'] as int, r['app'] as String,
             r['app_name'] as String, r['title'] as String, r['body'] as String,
             DateTime.fromMillisecondsSinceEpoch(r['time'] as int)))
