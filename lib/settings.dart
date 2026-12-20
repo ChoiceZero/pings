@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'background.dart';
 import 'capture.dart';
 import 'history.dart';
 import 'main.dart';
@@ -100,6 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
         SliverList.list(
           children: [
             const PermissionsGroup(),
+            const BackgroundGroup(),
             Group(
               title: 'History',
               children: [
@@ -324,6 +326,16 @@ class _PermissionsGroupState extends State<PermissionsGroup> {
             onTap: () => android.invokeMethod('openListener'),
           ),
           _Check(
+            ok: status['running'] == true,
+            title: 'Listener',
+            subtitle: 'Stopped. Tap to restart',
+            okText: 'Running. Tap to restart',
+            onTap: () async {
+              await restartListener();
+              await refresh();
+            },
+          ),
+          _Check(
             ok: status['battery'] == true,
             title: 'No battery optimization',
             subtitle: 'Keeps Pings running in the background',
@@ -377,15 +389,107 @@ class _PermissionsGroupState extends State<PermissionsGroup> {
       );
 }
 
+/// Rebinds the Android listener and waits up to 5 s for it to come back.
+Future<void> restartListener() async {
+  await android.invokeMethod('restartListener');
+  for (var i = 0; i < 10; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final s = await android.invokeMapMethod<Object?, Object?>('status');
+    if (s?['running'] == true) return;
+  }
+}
+
+/// Keep capturing when Pings is not on screen: Android's keep-alive notification,
+/// or the desktop's hide-on-close, notice and login autostart.
+class BackgroundGroup extends StatefulWidget {
+  const BackgroundGroup({super.key});
+
+  @override
+  State<BackgroundGroup> createState() => _BackgroundGroupState();
+}
+
+class _BackgroundGroupState extends State<BackgroundGroup> {
+  void toast(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  void setBackground(String key, bool v) {
+    db.set(key, v ? '1' : '0');
+    applyBackground();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => Group(
+    title: 'Background',
+    children: Platform.isAndroid
+        ? [
+            SwitchListTile(
+              secondary: const Icon(Icons.push_pin_outlined),
+              title: const Text('Persistent notification'),
+              subtitle: const Text(
+                'A silent notification so Android does not stop the listener',
+              ),
+              value: db.get('keepalive') == '1',
+              onChanged: (v) async {
+                db.set('keepalive', v ? '1' : '0');
+                setState(() {});
+                if (v) await android.invokeMethod('requestNotifications');
+                await restartListener(); // the listener reads the setting when it connects
+              },
+            ),
+          ]
+        : [
+            SwitchListTile(
+              secondary: const Icon(Icons.layers_outlined),
+              title: const Text('Keep running when closed'),
+              subtitle: const Text(
+                'Closing the window hides it and keeps saving. Open Pings again to show it',
+              ),
+              value: backgroundOn,
+              onChanged: (v) => setBackground('background', v),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_paused_outlined),
+              title: const Text('Notify when hidden'),
+              subtitle: const Text('Say once that Pings is still running'),
+              value: backgroundNotify,
+              onChanged: backgroundOn ? (v) => setBackground('background_notify', v) : null,
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.login),
+              title: const Text('Start at login'),
+              subtitle: const Text('Start hidden and save from the moment you log in'),
+              value: autostartOn,
+              onChanged: (v) async {
+                try {
+                  await setAutostart(v);
+                } on Exception catch (e) {
+                  if (context.mounted) toast('Could not change autostart: $e');
+                }
+                if (mounted) setState(() {});
+              },
+            ),
+            if (backgroundOn)
+              const ListTile(
+                leading: Icon(Icons.power_settings_new),
+                title: Text('Quit Pings'),
+                subtitle: Text('Stop saving until you open Pings again'),
+                onTap: quitApp,
+              ),
+          ],
+  );
+}
+
 class _Check extends StatelessWidget {
   const _Check({
     required this.ok,
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.okText = 'Granted',
   });
   final bool ok;
-  final String title, subtitle;
+  final String title, subtitle, okText;
   final VoidCallback onTap;
 
   @override
@@ -397,7 +501,7 @@ class _Check extends StatelessWidget {
           : Theme.of(context).colorScheme.error,
     ),
     title: Text(title),
-    subtitle: Text(ok ? 'Granted' : subtitle),
+    subtitle: Text(ok ? okText : subtitle),
     onTap: onTap,
   );
 }

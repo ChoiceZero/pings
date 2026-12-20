@@ -1,14 +1,22 @@
 package io.github.choicezero.pings
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * Saves every posted notification to the same SQLite file the Flutter UI reads (lib/db.dart).
@@ -18,34 +26,96 @@ class NotifListener : NotificationListenerService() {
     private val db by lazy { open(this) }
     private val names = HashMap<String, String>()
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) = save(sbn, backlog = false)
+    // DB writes and icon drawing run here, off the main thread: a slow disk or a full
+    // shade on connect would otherwise freeze the listener until Android kills it.
+    private val worker = Executors.newSingleThreadExecutor()
+
+    // runCatching: a callback that lands after onDestroy finds the worker shut down.
+    private fun bg(task: () -> Unit) = runCatching { worker.execute(task) }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        bg { save(sbn, backlog = false) }
+    }
 
     // Saves what is already in the shade: on first grant, and after a reboot or app update.
     override fun onListenerConnected() {
-        runCatching { activeNotifications }.getOrNull()?.forEach { save(it, backlog = true) }
+        connectedFile(this).createNewFile()
+        bg {
+            if (setting("keepalive") == "1") keepAlive()
+            runCatching { activeNotifications }.getOrNull()?.forEach { save(it, backlog = true) }
+        }
     }
 
-    private fun save(sbn: StatusBarNotification, backlog: Boolean) {
-        val n = sbn.notification
-        // Ongoing (media, downloads) and group summaries repeat what other pings already say.
-        if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return
-        val e = n.extras
-        val title = e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val body = (e.getCharSequence(Notification.EXTRA_BIG_TEXT)
-            ?: e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-        val app = sbn.packageName
-        val name = names.getOrPut(app) {
-            // The poster's ApplicationInfo rides in the extras, so no package-visibility query is needed.
+    // Android drops the binding when it kills the process or the listener misbehaves; ask it back.
+    override fun onListenerDisconnected() {
+        connectedFile(this).delete()
+        requestRebind(ComponentName(this, NotifListener::class.java))
+    }
+
+    override fun onDestroy() {
+        connectedFile(this).delete()
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun setting(key: String) = runCatching {
+        db.rawQuery("SELECT value FROM settings WHERE key=?", arrayOf(key))
+            .use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
+
+    /** The optional silent notification: a foreground service is the last process Android kills. */
+    private fun keepAlive() = runCatching {
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel("listener", "Background capture", NotificationManager.IMPORTANCE_MIN)
+                    .apply { setShowBadge(false) }
+            )
+            Notification.Builder(this, "listener")
+        } else {
             @Suppress("DEPRECATION")
-            runCatching {
-                val info = e.getParcelable<ApplicationInfo>("android.appInfo")
-                    ?: packageManager.getApplicationInfo(app, 0)
-                // shortcut: icon saved once per listener process; a changed app icon shows after a restart.
-                saveIcon(app, info)
-                packageManager.getApplicationLabel(info).toString()
-            }.getOrDefault(app)
+            Notification.Builder(this).setPriority(Notification.PRIORITY_MIN)
         }
-        runCatching { insert(db, app, name, title, body, sbn.postTime, backlog) }
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = builder
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle("Saving notifications")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    // Whole body guarded: reading extras unparcels them, and a notification carrying a
+    // class we can't load throws BadParcelableException, which used to crash the listener.
+    private fun save(sbn: StatusBarNotification, backlog: Boolean) {
+        runCatching {
+            val n = sbn.notification
+            // Ongoing (media, downloads) and group summaries repeat what other pings already say.
+            if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return@runCatching
+            val e = n.extras
+            val title = e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val body = (e.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                ?: e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+            val app = sbn.packageName
+            val name = names.getOrPut(app) {
+                // The poster's ApplicationInfo rides in the extras, so no package-visibility query is needed.
+                @Suppress("DEPRECATION")
+                runCatching {
+                    val info = e.getParcelable<ApplicationInfo>("android.appInfo")
+                        ?: packageManager.getApplicationInfo(app, 0)
+                    // shortcut: icon saved once per listener process; a changed app icon shows after a restart.
+                    saveIcon(app, info)
+                    packageManager.getApplicationLabel(info).toString()
+                }.getOrDefault(app)
+            }
+            insert(db, app, name, title, body, sbn.postTime, backlog)
+        }
     }
 
     /** Caches the app icon as files/icons/<package>.png for the Flutter UI (lib/ui.dart). */
@@ -61,6 +131,9 @@ class NotifListener : NotificationListenerService() {
     }
 
     companion object {
+        /** Exists while Android has the listener connected; MainActivity reads it for the status. */
+        fun connectedFile(ctx: Context) = File(ctx.filesDir, "listener.connected")
+
         fun open(ctx: Context): SQLiteDatabase =
             SQLiteDatabase.openOrCreateDatabase(File(ctx.filesDir, "pings.db"), null).apply {
                 enableWriteAheadLogging()

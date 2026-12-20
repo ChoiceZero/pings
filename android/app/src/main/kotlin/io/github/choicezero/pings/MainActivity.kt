@@ -1,6 +1,8 @@
 package io.github.choicezero.pings
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
@@ -9,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -24,10 +27,16 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(
                     mapOf(
                         "listener" to listenerEnabled(),
+                        "running" to listenerRunning(),
                         "battery" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
                         "shizuku" to shizukuState(),
                     )
                 )
+                "restartListener" -> restartListener().also { result.success(null) }
+                "requestNotifications" -> {
+                    if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+                    result.success(null)
+                }
                 "openListener" -> start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)).also { result.success(null) }
                 "openBattery" -> start(
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
@@ -56,6 +65,26 @@ class MainActivity : FlutterActivity() {
     } else {
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.split(':')?.any { ComponentName.unflattenFromString(it) == listener } == true
+    }
+
+    private val listenerProcess get() = getSystemService(ActivityManager::class.java)
+        .runningAppProcesses?.firstOrNull { it.processName == "$packageName:listener" }
+
+    /** Connected to Android and its process still alive (a killed process leaves the marker file behind). */
+    private fun listenerRunning() = NotifListener.connectedFile(this).exists() && listenerProcess != null
+
+    /**
+     * Manual restart for a listener that stopped or misbehaves: unbind it, kill its process,
+     * then bind it again. Re-enabling the component is what makes Android rebind reliably.
+     */
+    private fun restartListener() {
+        val off = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        val on = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        packageManager.setComponentEnabledSetting(listener, off, PackageManager.DONT_KILL_APP)
+        listenerProcess?.let { android.os.Process.killProcess(it.pid) }
+        NotifListener.connectedFile(this).delete()
+        packageManager.setComponentEnabledSetting(listener, on, PackageManager.DONT_KILL_APP)
+        NotificationListenerService.requestRebind(listener)
     }
 
     /** "missing" (not running), "denied" (needs our permission) or "granted". */
