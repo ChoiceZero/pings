@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'background.dart';
 import 'capture.dart';
 import 'db.dart';
 import 'history.dart';
@@ -47,7 +48,10 @@ Future<void> main() async {
   // On Android this is filesDir, where NotifListener.kt writes the same file.
   dataDir = dir.path;
   db = Db('$dataDir${Platform.pathSeparator}pings.db');
-  if (!Platform.isAndroid) captureStatus = startDesktopCapture(db);
+  if (!Platform.isAndroid) {
+    captureStatus = startDesktopCapture(db);
+    applyBackground();
+  }
   if (Platform.isLinux && kReleaseMode) installDesktopEntry();
   runApp(const PingsApp());
 }
@@ -60,20 +64,8 @@ void installDesktopEntry() {
   final home = env['HOME'];
   if (xdg.isEmpty && home == null) return;
   final share = xdg.isNotEmpty ? xdg : '$home/.local/share';
-  final exe = Platform.resolvedExecutable;
-  // Desktop entry spec: inside quotes escape " ` $ \ with a backslash, and % as %%.
-  final quoted = exe
-      .replaceAllMapped(RegExp(r'["`$\\]'), (m) => '\\${m[0]}')
-      .replaceAll('%', '%%');
-  final entry = '[Desktop Entry]\n'
-      'Type=Application\n'
-      'Name=Pings\n'
-      'Comment=Notification history\n'
-      'Exec="$quoted"\n'
-      'Icon=${File(exe).parent.path}/data/icon.png\n'
-      'Categories=Utility;\n'
-      'StartupWMClass=io.github.choicezero.pings\n';
-  final file = File('$share/applications/io.github.choicezero.pings.desktop');
+  final entry = desktopEntry(Platform.resolvedExecutable);
+  final file = File('$share/applications/$appId.desktop');
   try {
     if (file.existsSync() && file.readAsStringSync() == entry) return;
     file.parent.createSync(recursive: true);
@@ -81,6 +73,24 @@ void installDesktopEntry() {
   } on FileSystemException {
     // Read-only home: the X11 window icon still works.
   }
+}
+
+const appId = 'io.github.choicezero.pings';
+
+/// A desktop entry that runs [exe] with [args] (app menu, or login autostart).
+String desktopEntry(String exe, {String args = ''}) {
+  // Desktop entry spec: inside quotes escape " ` $ \ with a backslash, and % as %%.
+  final quoted = exe
+      .replaceAllMapped(RegExp(r'["`$\\]'), (m) => '\\${m[0]}')
+      .replaceAll('%', '%%');
+  return '[Desktop Entry]\n'
+      'Type=Application\n'
+      'Name=Pings\n'
+      'Comment=Notification history\n'
+      'Exec="$quoted"$args\n'
+      'Icon=${File(exe).parent.path}/data/icon.png\n'
+      'Categories=Utility;\n'
+      'StartupWMClass=$appId\n';
 }
 
 class PingsApp extends StatelessWidget {

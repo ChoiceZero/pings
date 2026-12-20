@@ -154,4 +154,10 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
     expect(iconFile('../x').path, '/d/icons/.._2fx.png');
     expect(iconFile('微信').path, isNot(iconFile('電報').path));
   });
+
+  test('desktop entry quotes the path and adds autostart args', () {
+    final e = desktopEntry(r'/opt/my "pings"/100%/pings', args: ' --background');
+    expect(e, contains(r'Exec="/opt/my \"pings\"/100%%/pings" --background' '\n'));
+    expect(desktopEntry('/opt/pings/pings'), contains('Exec="/opt/pings/pings"\n'));
+  });
 }

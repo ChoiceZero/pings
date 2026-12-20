@@ -25,15 +25,21 @@ String startDesktopCapture(Db db) {
   return 'Capture is not supported on this platform.';
 }
 
+Process? _monitor;
+
+/// Stops desktop capture before Pings quits from background mode.
+void stopDesktopCapture() => _monitor?.kill();
+
 Future<void> _linux(Db db) async {
   try {
     // shortcut: if Pings is killed, dbus-monitor lingers until the next Notify hits
     // its closed stdout (SIGPIPE). Use a D-Bus client library if that ever matters.
-    final p = await Process.start('dbus-monitor', [
+    final p = _monitor = await Process.start('dbus-monitor', [
       '--session',
       "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"
     ]);
     final parser = DbusNotifyParser((app, icon, title, body) {
+      if (app == appId) return; // our own "still running" notice
       if (db.insert(app, app, title, body)) {
         final home = Platform.environment['HOME'] ?? '';
         final src = linuxIconPath(icon, app, home);

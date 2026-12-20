@@ -7,18 +7,70 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  FlMethodChannel* channel;
+  // Background mode (Settings → Background), set from Dart over "pings/window".
+  gboolean hide_on_close;
+  gboolean notify_on_hide;
+  gboolean notified;
+  // Started with --background (login autostart): stay hidden until launched again.
+  gboolean start_hidden;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (!self->start_hidden) {
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  }
+}
+
+// Closing hides the window in background mode, so capture keeps running.
+static gboolean delete_event_cb(GtkWidget* window, GdkEvent* event,
+                                MyApplication* self) {
+  if (!self->hide_on_close) return FALSE;
+  gtk_widget_hide(window);
+  if (self->notify_on_hide && !self->notified) {
+    self->notified = TRUE;
+    g_autoptr(GNotification) n = g_notification_new("Pings is still running");
+    g_notification_set_body(
+        n, "It keeps saving notifications. Open Pings again to see them.");
+    g_application_send_notification(G_APPLICATION(self), "background", n);
+  }
+  return TRUE;
+}
+
+static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
+                           gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(fl_method_call_get_name(call), "configure") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    FlValue* hide = fl_value_lookup_string(args, "hide");
+    FlValue* notify = fl_value_lookup_string(args, "notify");
+    self->hide_on_close = hide != nullptr && fl_value_get_bool(hide);
+    self->notify_on_hide = notify != nullptr && fl_value_get_bool(notify);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(fl_method_call_get_name(call), "quit") == 0) {
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    g_application_quit(G_APPLICATION(self));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
 }
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+
+  // Pings is single-instance: launching it again shows the (maybe hidden) window.
+  if (self->window != nullptr) {
+    self->start_hidden = FALSE;
+    gtk_window_present(self->window);
+    return;
+  }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
@@ -32,6 +84,9 @@ static void my_application_activate(GApplication* application) {
   // gtk_widget_show(GTK_WIDGET(header_bar));
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+
+  self->window = window;
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_event_cb), self);
 
   gtk_window_set_title(window, "Pings");
   // X11 window icon from the bundle (data/icon.png, installed by CMakeLists.txt).
@@ -55,6 +110,13 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "pings/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->channel, method_call_cb,
+                                            self, nullptr);
+
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
@@ -73,11 +135,19 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->start_hidden =
+      g_strv_contains(self->dart_entrypoint_arguments, "--background");
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
     *exit_status = 1;
+    return TRUE;
+  }
+
+  // Autostart while Pings already runs: leave the running one as it is.
+  if (self->start_hidden && g_application_get_is_remote(application)) {
+    *exit_status = 0;
     return TRUE;
   }
 
@@ -109,6 +179,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -130,7 +201,8 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+  // Unique (no G_APPLICATION_NON_UNIQUE): a second launch activates the first.
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     G_APPLICATION_DEFAULT_FLAGS, nullptr));
 }
