@@ -175,7 +175,8 @@ class NotifListener : NotificationListenerService() {
             val repeated = db.rawQuery(
                 "SELECT title, body, time FROM notifications WHERE app=? ORDER BY id DESC LIMIT 1", arrayOf(app)
             ).use { if (it.moveToFirst() && it.getString(0) == title && it.getString(1) == body) it.getLong(2) else null }
-            if (repeated != null) return repeated
+            // A backlog repeat older than the latest row is not that row: claim none, or it gets the wrong tap action.
+            if (repeated != null) return repeated.takeIf { !backlog || it <= time }
             db.execSQL(
                 "INSERT INTO notifications(app, app_name, title, body, time) VALUES(?,?,?,?,?)",
                 arrayOf<Any>(app, name, title, body, time)

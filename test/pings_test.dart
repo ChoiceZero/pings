@@ -123,6 +123,11 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
 
     a.unarchive(p);
     expect(a.list(archive: true), isEmpty);
+    // int64 min stays negative under abs(), and archive rows skip retention.
+    expect(
+        () => b.importJson(
+            '{"app":"pings","notifications":[],"archive":[{"app":"a","appName":"A","title":"t","body":"b","time":-9223372036854775808}]}'),
+        throwsFormatException);
   });
 
   test('findLinks trims punctuation and dedupes', () {

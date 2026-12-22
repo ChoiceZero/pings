@@ -194,8 +194,10 @@ class Db {
               n['title'] is String &&
               n['body'] is String &&
               n['time'] is int &&
-              // DateTime's range; anything else would break every later read.
-              (n['time'] as int).abs() <= 8640000000000000)
+              // DateTime's range; anything else would break every later read. Not abs():
+              // int64 min stays negative.
+              (n['time'] as int) >= -8640000000000000 &&
+              (n['time'] as int) <= 8640000000000000)
             [n['app'], n['appName'], n['title'], n['body'], n['time']]
           else
             throw const FormatException('Bad notification entry'),
