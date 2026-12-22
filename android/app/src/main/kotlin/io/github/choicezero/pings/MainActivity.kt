@@ -50,7 +50,10 @@ class MainActivity : FlutterActivity() {
                 "openApp" -> {
                     val app = call.argument<String>("app")!!
                     val tapped = call.argument<Boolean>("direct") == true &&
-                        sendTap(app, call.argument<String>("title")!!, call.argument<String>("body")!!)
+                        sendTap(
+                            app, call.argument<Number>("time")!!.toLong(),
+                            call.argument<String>("title")!!, call.argument<String>("body")!!
+                        )
                     result.success(
                         tapped || packageManager.getLaunchIntentForPackage(app)?.let { start(it).isSuccess } ?: false
                     )
@@ -71,9 +74,10 @@ class MainActivity : FlutterActivity() {
     private fun start(i: Intent) = runCatching { startActivity(i) }
 
     /** Runs the notification's own tap action; false when it is gone or cancelled. */
-    private fun sendTap(app: String, title: String, body: String) = runCatching {
+    private fun sendTap(app: String, time: Long, title: String, body: String) = runCatching {
         val key = Bundle().apply {
             putString("app", app)
+            putLong("time", time)
             putString("title", title)
             putString("body", body)
         }
@@ -101,9 +105,12 @@ class MainActivity : FlutterActivity() {
 
     /** A Custom Tab pinned to the default browser: unpinned, Android hands app links to their app. */
     private fun openInBrowserTab(url: String): Boolean {
-        val browser = packageManager.resolveActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("http://")), PackageManager.MATCH_DEFAULT_ONLY
-        )?.activityInfo?.packageName ?: return false
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("http://")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val browsers = packageManager.queryIntentActivities(probe, PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }
+        // With no default set this resolves to Android's chooser, which is no browser: take any real one.
+        val preferred = packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val browser = preferred?.takeIf { it in browsers } ?: browsers.firstOrNull() ?: return false
         val session = Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
         return start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(browser).putExtras(session)).isSuccess
     }

@@ -179,6 +179,7 @@ class _HomeState extends State<Home> {
 
   static const _dests = [
     (Icons.notifications_outlined, Icons.notifications, 'History'),
+    (Icons.archive_outlined, Icons.archive, 'Archive'),
     (Icons.insights_outlined, Icons.insights, 'Statistics'),
     (Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
@@ -188,12 +189,19 @@ class _HomeState extends State<Home> {
     final c = Theme.of(context).colorScheme;
     return Scaffold(
       extendBody: true, // pages scroll under the floating pill
-      body: [const HistoryPage(), const StatsPage(), const SettingsPage()][tab],
+      // The key stops History and Archive from sharing one State.
+      body: [
+        const HistoryPage(),
+        const HistoryPage(key: ValueKey('archive'), archive: true),
+        const StatsPage(),
+        const SettingsPage(),
+      ][tab],
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Material(
+            // scaleDown: four items can outgrow a narrow screen or large text.
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Material(
               color: c.surfaceContainerHighest,
               shape: const StadiumBorder(),
               elevation: 6,
@@ -211,7 +219,7 @@ class _HomeState extends State<Home> {
                     ),
                 ]),
               ),
-            ),
+            ))),
           ]),
         ),
       ),

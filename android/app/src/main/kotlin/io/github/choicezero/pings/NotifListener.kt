@@ -118,8 +118,8 @@ class NotifListener : NotificationListenerService() {
                     packageManager.getApplicationLabel(info).toString()
                 }.getOrDefault(app)
             }
-            n.contentIntent?.let { synchronized(taps) { taps[listOf(app, title, body)] = it } }
-            insert(db, app, name, title, body, sbn.postTime, backlog)
+            val row = insert(db, app, name, title, body, sbn.postTime, backlog) ?: return@runCatching
+            n.contentIntent?.let { synchronized(taps) { taps[listOf(app, row, title, body)] = it } }
         }
     }
 
@@ -138,12 +138,13 @@ class NotifListener : NotificationListenerService() {
     companion object {
         // shortcut: tap actions live in this process's memory, as Android can't store a PendingIntent.
         // After a restart only notifications still in the shade get theirs back.
-        private val taps = object : LinkedHashMap<List<String>, PendingIntent>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<String>, PendingIntent>) = size > 500
+        private val taps = object : LinkedHashMap<List<Any>, PendingIntent>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Any>, PendingIntent>) = size > 500
         }
 
         /** What pressing the saved notification would have run, if still known. */
-        fun tap(app: String, title: String, body: String) = synchronized(taps) { taps[listOf(app, title, body)] }
+        fun tap(app: String, time: Long, title: String, body: String) =
+            synchronized(taps) { taps[listOf(app, time, title, body)] }
 
         /** Exists while Android has the listener connected; MainActivity reads it for the status. */
         fun connectedFile(ctx: Context) = File(ctx.filesDir, "listener.connected")
@@ -161,18 +162,20 @@ class NotifListener : NotificationListenerService() {
         /**
          * Mirrors Db.insert in lib/db.dart: skips excluded apps, empty and repeated pings.
          * [backlog] also skips a ping saved before (same app, time and text), so reconnects add no copies.
+         * Returns the time of the row that holds this ping, or null when it is not kept.
          */
-        fun insert(db: SQLiteDatabase, app: String, name: String, title: String, body: String, time: Long, backlog: Boolean = false) {
-            if (title.isEmpty() && body.isEmpty()) return
-            if (db.rawQuery("SELECT 1 FROM excluded WHERE app=?", arrayOf(app)).use { it.moveToFirst() }) return
-            val repeat = db.rawQuery(
-                "SELECT title, body FROM notifications WHERE app=? ORDER BY id DESC LIMIT 1", arrayOf(app)
-            ).use { it.moveToFirst() && it.getString(0) == title && it.getString(1) == body }
-            if (repeat) return
+        fun insert(db: SQLiteDatabase, app: String, name: String, title: String, body: String, time: Long, backlog: Boolean = false): Long? {
+            if (title.isEmpty() && body.isEmpty()) return null
+            if (db.rawQuery("SELECT 1 FROM excluded WHERE app=?", arrayOf(app)).use { it.moveToFirst() }) return null
+            // The exact row first: an older ping still in the shade keeps its own, not the latest one's.
             if (backlog && db.rawQuery(
                     "SELECT 1 FROM notifications WHERE app=? AND time=? AND title=? AND body=?",
                     arrayOf(app, time.toString(), title, body)
-                ).use { it.moveToFirst() }) return
+                ).use { it.moveToFirst() }) return time
+            val repeated = db.rawQuery(
+                "SELECT title, body, time FROM notifications WHERE app=? ORDER BY id DESC LIMIT 1", arrayOf(app)
+            ).use { if (it.moveToFirst() && it.getString(0) == title && it.getString(1) == body) it.getLong(2) else null }
+            if (repeated != null) return repeated
             db.execSQL(
                 "INSERT INTO notifications(app, app_name, title, body, time) VALUES(?,?,?,?,?)",
                 arrayOf<Any>(app, name, title, body, time)
@@ -182,6 +185,7 @@ class NotifListener : NotificationListenerService() {
             if (days > 0) {
                 db.execSQL("DELETE FROM notifications WHERE time < ?", arrayOf<Any>(System.currentTimeMillis() - days * 86_400_000L))
             }
+            return time
         }
     }
 }
@@ -192,7 +196,9 @@ class TapProvider : ContentProvider() {
         val e = extras ?: return@apply
         putParcelable(
             "tap",
-            NotifListener.tap(e.getString("app").orEmpty(), e.getString("title").orEmpty(), e.getString("body").orEmpty())
+            NotifListener.tap(
+                e.getString("app").orEmpty(), e.getLong("time"), e.getString("title").orEmpty(), e.getString("body").orEmpty()
+            )
         )
     }
 

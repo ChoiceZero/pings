@@ -69,7 +69,9 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_forever_outlined),
         title: const Text('Clear history?'),
-        content: const Text('Every saved notification will be deleted. Export first to keep a copy.'),
+        content: const Text(
+          'Every saved notification will be deleted, except archived ones. Export first to keep a copy.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
@@ -228,7 +230,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ListTile(
                   leading: Icon(Icons.delete_forever_outlined, color: Theme.of(context).colorScheme.error),
                   title: const Text('Clear history'),
-                  subtitle: const Text('Delete every saved notification'),
+                  subtitle: const Text('Delete every saved notification, except archived ones'),
                   onTap: clearData,
                 ),
               ],

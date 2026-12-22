@@ -13,9 +13,9 @@ import 'ui.dart';
 
 /// http(s) links in notification text, deduped, trailing punctuation trimmed.
 List<String> findLinks(String text) => {
-      for (final m in RegExp(r'https?://[^\s<>"]+').allMatches(text))
-        m[0]!.replaceAll(RegExp(r'[.,;:!?)\]]+$'), ''),
-    }.where((u) => Uri.tryParse(u)?.host.isNotEmpty ?? false).toList();
+  for (final m in RegExp(r'https?://[^\s<>"]+').allMatches(text))
+    m[0]!.replaceAll(RegExp(r'[.,;:!?)\]]+$'), ''),
+}.where((u) => Uri.tryParse(u)?.host.isNotEmpty ?? false).toList();
 
 String two(int n) => n.toString().padLeft(2, '0');
 
@@ -73,8 +73,10 @@ List<DayRow> groupByDay(List<Ping> pings) {
   return rows;
 }
 
+/// The history, or with [archive] the notifications kept for good.
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key});
+  const HistoryPage({super.key, this.archive = false});
+  final bool archive;
 
   @override
   State<HistoryPage> createState() => _HistoryPageState();
@@ -85,7 +87,7 @@ class _HistoryPageState extends State<HistoryPage> {
   (String, String)? app; // (id, name)
   DateTimeRange? range;
   bool get filtered => query.isNotEmpty || app != null || range != null;
-  late List<Ping> pings = db.list();
+  late List<Ping> pings = db.list(archive: widget.archive);
   late List<DayRow> rows = groupByDay(pings);
   late int lastId = db.lastId;
   Timer? timer;
@@ -109,6 +111,7 @@ class _HistoryPageState extends State<HistoryPage> {
     lastId = db.lastId;
     final r = range;
     pings = db.list(
+      archive: widget.archive,
       query: query,
       app: app?.$1,
       from: r?.start,
@@ -123,13 +126,14 @@ class _HistoryPageState extends State<HistoryPage> {
     final t = Theme.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 840;
     return ExpressivePage(
-      title: 'Pings',
+      title: widget.archive ? 'Archive' : 'Pings',
       actions: [
-        IconButton(
-          tooltip: 'Clear history',
-          icon: const Icon(Icons.delete_sweep_outlined),
-          onPressed: pings.isEmpty ? null : confirmClear,
-        ),
+        if (!widget.archive)
+          IconButton(
+            tooltip: 'Clear history',
+            icon: const Icon(Icons.delete_sweep_outlined),
+            onPressed: pings.isEmpty ? null : confirmClear,
+          ),
       ],
       bottom: PreferredSize(
         preferredSize: Size.fromHeight(wide ? 68 : 116),
@@ -203,7 +207,7 @@ class _HistoryPageState extends State<HistoryPage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (!filtered)
+                if (!filtered && !widget.archive)
                   LoadingIndicator.contained(
                     constraints: const BoxConstraints.tightFor(
                       width: 120,
@@ -213,20 +217,26 @@ class _HistoryPageState extends State<HistoryPage> {
                   )
                 else
                   Icon(
-                    Icons.search_off,
+                    filtered ? Icons.search_off : Icons.archive_outlined,
                     size: 72,
                     color: t.colorScheme.primary,
                   ),
                 const SizedBox(height: 24),
                 Text(
-                  !filtered ? 'Listening…' : 'No matches',
+                  filtered
+                      ? 'No matches'
+                      : widget.archive
+                      ? 'Nothing archived'
+                      : 'Listening…',
                   style: t.textTheme.headlineSmallEmphasized,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  !filtered
-                      ? 'New notifications land here'
-                      : 'Try other words or filters',
+                  filtered
+                      ? 'Try other words or filters'
+                      : widget.archive
+                      ? 'Archive a notification to keep it for good'
+                      : 'New notifications land here',
                   style: t.textTheme.bodyLarge?.copyWith(
                     color: t.colorScheme.onSurfaceVariant,
                   ),
@@ -258,6 +268,10 @@ class _HistoryPageState extends State<HistoryPage> {
                   padding: EdgeInsets.only(top: r.i == 0 ? 0 : 2),
                   child: Dismissible(
                     key: ValueKey(p.id),
+                    // Archived ones leave only through Unarchive: no accidental swipes.
+                    direction: widget.archive
+                        ? DismissDirection.none
+                        : DismissDirection.horizontal,
                     background: Container(
                       decoration: BoxDecoration(
                         color: t.colorScheme.errorContainer,
@@ -318,6 +332,7 @@ class _HistoryPageState extends State<HistoryPage> {
     isScrollControlled: true,
     builder: (context) {
       final t = Theme.of(context);
+      final saved = db.isArchived(p);
       return SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -378,6 +393,7 @@ class _HistoryPageState extends State<HistoryPage> {
                         final ok =
                             await android.invokeMethod<bool>('openApp', {
                               'app': p.app,
+                              'time': p.time.millisecondsSinceEpoch,
                               'title': p.title,
                               'body': p.body,
                               'direct': db.directOpen,
@@ -395,6 +411,16 @@ class _HistoryPageState extends State<HistoryPage> {
                         }
                       },
                     ),
+                  FilledButton.tonalIcon(
+                    icon: Icon(
+                      saved ? Icons.unarchive_outlined : Icons.archive_outlined,
+                    ),
+                    label: Text(saved ? 'Unarchive' : 'Archive'),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      setArchived(p, !saved);
+                    },
+                  ),
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.copy),
                     label: const Text('Copy'),
@@ -422,8 +448,32 @@ class _HistoryPageState extends State<HistoryPage> {
     },
   );
 
+  void setArchived(Ping p, bool archived) {
+    archived ? db.archive(p) : db.unarchive(p);
+    reload();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(archived ? 'Archived' : 'Removed from archive'),
+        persist: false,
+        // The archive may hold the only copy left, so removal can be undone.
+        action: archived
+            ? null
+            : SnackBarAction(
+                label: 'Undo',
+                onPressed: () {
+                  db.archive(p);
+                  if (mounted) reload();
+                },
+              ),
+      ),
+    );
+  }
+
   Future<void> pickApp() async {
-    final apps = db.apps().where((a) => a.$3 > 0).toList();
+    final apps = db
+        .apps(archive: widget.archive)
+        .where((a) => a.$3 > 0)
+        .toList();
     final picked = await showModalBottomSheet<(String, String)>(
       context: context,
       showDragHandle: true,
@@ -474,7 +524,9 @@ class _HistoryPageState extends State<HistoryPage> {
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_sweep_outlined),
         title: const Text('Clear history?'),
-        content: const Text('Every saved notification will be deleted.'),
+        content: const Text(
+          'Every saved notification will be deleted. Archived ones stay.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
