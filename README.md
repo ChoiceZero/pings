@@ -20,7 +20,7 @@
 - **History** of every notification, grouped by day, with app icons, search, copy and swipe to delete
 - **Already there**: on Android, notifications still in the shade when Pings gets access are saved too
 - **Filter** by app and by date range
-- **Open links** found in a notification in an in-app browser tab, or jump straight to the app that sent it
+- **Open links** found in a notification, or jump to the app that sent it. On Android both go to the matching screen: links open in their app, and **Open app** does what tapping the notification would (turn off in Settings for an in-app browser tab and the app's home screen)
 - **Keep for** 1 day, a week, 30 or 90 days, a year, or forever
 - **Exclude apps** you don't care about
 - **Statistics**: totals, the last 7 days, busiest hours, top apps

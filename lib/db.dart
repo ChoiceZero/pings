@@ -40,6 +40,9 @@ class Db {
   /// Retention in days; 0 keeps everything.
   int get retentionDays => int.tryParse(get('retention_days') ?? '') ?? 30;
 
+  /// Android: notification links and "Open app" go to the matching screen of their app.
+  bool get directOpen => get('direct_open') != '0';
+
   void prune() {
     final days = retentionDays;
     if (days <= 0) return;

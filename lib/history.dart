@@ -368,7 +368,7 @@ class _HistoryPageState extends State<HistoryPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       tooltip: url,
-                      onPressed: () => openLink(url),
+                      onPressed: () => openPingLink(url),
                     ),
                   if (Platform.isAndroid)
                     FilledButton.icon(
@@ -376,10 +376,12 @@ class _HistoryPageState extends State<HistoryPage> {
                       label: const Text('Open app'),
                       onPressed: () async {
                         final ok =
-                            await android.invokeMethod<bool>(
-                              'openApp',
-                              p.app,
-                            ) ??
+                            await android.invokeMethod<bool>('openApp', {
+                              'app': p.app,
+                              'title': p.title,
+                              'body': p.body,
+                              'direct': db.directOpen,
+                            }) ??
                             false;
                         if (!context.mounted) return;
                         if (ok) {
@@ -497,6 +499,20 @@ String rangeLabel(DateTimeRange r) {
   return DateUtils.isSameDay(r.start, r.end)
       ? d(r.start)
       : '${d(r.start)} – ${d(r.end)}';
+}
+
+/// A link from a notification. On Android: the app that claims it when direct open is
+/// on, else a browser tab. [openLink] covers what neither can open.
+Future<void> openPingLink(String url) async {
+  if (Platform.isAndroid &&
+      await android.invokeMethod<bool>('openLink', {
+            'url': url,
+            'direct': db.directOpen,
+          }) ==
+          true) {
+    return;
+  }
+  await openLink(url);
 }
 
 /// Opens a link inside the app (Custom Tab on Android); desktop has no in-app browser.

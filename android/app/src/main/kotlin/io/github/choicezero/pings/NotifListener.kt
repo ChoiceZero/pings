@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -12,7 +14,9 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.io.File
@@ -114,6 +118,7 @@ class NotifListener : NotificationListenerService() {
                     packageManager.getApplicationLabel(info).toString()
                 }.getOrDefault(app)
             }
+            n.contentIntent?.let { synchronized(taps) { taps[listOf(app, title, body)] = it } }
             insert(db, app, name, title, body, sbn.postTime, backlog)
         }
     }
@@ -131,6 +136,15 @@ class NotifListener : NotificationListenerService() {
     }
 
     companion object {
+        // shortcut: tap actions live in this process's memory, as Android can't store a PendingIntent.
+        // After a restart only notifications still in the shade get theirs back.
+        private val taps = object : LinkedHashMap<List<String>, PendingIntent>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<String>, PendingIntent>) = size > 500
+        }
+
+        /** What pressing the saved notification would have run, if still known. */
+        fun tap(app: String, title: String, body: String) = synchronized(taps) { taps[listOf(app, title, body)] }
+
         /** Exists while Android has the listener connected; MainActivity reads it for the status. */
         fun connectedFile(ctx: Context) = File(ctx.filesDir, "listener.connected")
 
@@ -170,4 +184,22 @@ class NotifListener : NotificationListenerService() {
             }
         }
     }
+}
+
+/** Hands MainActivity a tap action. Runs in the listener process, which holds them (see manifest). */
+class TapProvider : ContentProvider() {
+    override fun call(method: String, arg: String?, extras: Bundle?) = Bundle().apply {
+        val e = extras ?: return@apply
+        putParcelable(
+            "tap",
+            NotifListener.tap(e.getString("app").orEmpty(), e.getString("title").orEmpty(), e.getString("body").orEmpty())
+        )
+    }
+
+    override fun onCreate() = true
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?) = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 }

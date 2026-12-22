@@ -137,6 +137,23 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
+            if (Platform.isAndroid)
+              Group(
+                title: 'Opening',
+                children: [
+                  SwitchListTile(
+                    secondary: const Icon(Icons.open_in_new),
+                    title: const Text('Open in the app'),
+                    subtitle: const Text(
+                      'Links open in their app, and "Open app" goes where the notification would',
+                    ),
+                    value: db.directOpen,
+                    onChanged: (v) => setState(
+                      () => db.set('direct_open', v ? '1' : '0'),
+                    ),
+                  ),
+                ],
+              ),
             Group(
               title: 'Appearance',
               children: [
@@ -589,6 +606,17 @@ class AboutPage extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant),
               ),
+            ),
+            Group(
+              children: [
+                // Opens the browser: Pings itself stays offline (no INTERNET permission).
+                link(
+                  Icons.system_update_outlined,
+                  'Check for updates',
+                  'Open the latest release. You have $appVersion',
+                  '$repo/releases/latest',
+                ),
+              ],
             ),
             Group(
               title: 'Project',

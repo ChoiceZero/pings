@@ -45,6 +45,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the notification listener alive so notification history is saved" />
         </service>
+        <!-- Hands "Open app" the notification's tap action, held by the listener process. -->
+        <provider
+            android:name=".TapProvider"
+            android:authorities="${applicationId}.taps"
+            android:exported="false"
+            android:process=":listener" />
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -68,6 +74,11 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Finds the default browser, for links with "Open in the app" off. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
         </intent>
         <!-- Lets links open in a Custom Tab (in-app browser) on Android 11+. -->
         <intent>

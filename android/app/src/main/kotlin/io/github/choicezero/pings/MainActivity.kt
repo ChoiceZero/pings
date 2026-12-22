@@ -3,12 +3,15 @@ package io.github.choicezero.pings
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -44,10 +47,18 @@ class MainActivity : FlutterActivity() {
                 "openAppInfo" -> start(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
                 ).also { result.success(null) }
-                "openApp" -> result.success(
-                    packageManager.getLaunchIntentForPackage(call.arguments as String)
-                        ?.let { start(it).isSuccess } ?: false
-                )
+                "openApp" -> {
+                    val app = call.argument<String>("app")!!
+                    val tapped = call.argument<Boolean>("direct") == true &&
+                        sendTap(app, call.argument<String>("title")!!, call.argument<String>("body")!!)
+                    result.success(
+                        tapped || packageManager.getLaunchIntentForPackage(app)?.let { start(it).isSuccess } ?: false
+                    )
+                }
+                "openLink" -> {
+                    val url = call.argument<String>("url")!!
+                    result.success(if (call.argument<Boolean>("direct") == true) openInApp(url) else openInBrowserTab(url))
+                }
                 "shizukuGrant" -> Thread { // shell commands block; keep them off the UI thread
                     val r = runCatching { shizukuGrant() }.getOrElse { "error: ${it.message}" }
                     runOnUiThread { result.success(r) }
@@ -58,6 +69,44 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun start(i: Intent) = runCatching { startActivity(i) }
+
+    /** Runs the notification's own tap action; false when it is gone or cancelled. */
+    private fun sendTap(app: String, title: String, body: String) = runCatching {
+        val key = Bundle().apply {
+            putString("app", app)
+            putString("title", title)
+            putString("body", body)
+        }
+        @Suppress("DEPRECATION")
+        val tap = contentResolver.call(Uri.parse("content://$packageName.taps"), "tap", null, key)
+            ?.getParcelable<PendingIntent>("tap")
+        // Android 14+ blocks the target's activity start unless the visible sender lends its right.
+        @Suppress("DEPRECATION")
+        val options = if (Build.VERSION.SDK_INT >= 34) {
+            ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                .toBundle()
+        } else {
+            null
+        }
+        tap?.send(this, 0, null, null, null, null, options) != null
+    }.getOrDefault(false)
+
+    /** Opens a web link in an installed app that claims it; false when only a browser would. */
+    private fun openInApp(url: String) = Build.VERSION.SDK_INT >= 30 && start(
+        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+    ).isSuccess
+
+    /** A Custom Tab pinned to the default browser: unpinned, Android hands app links to their app. */
+    private fun openInBrowserTab(url: String): Boolean {
+        val browser = packageManager.resolveActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("http://")), PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName ?: return false
+        val session = Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
+        return start(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(browser).putExtras(session)).isSuccess
+    }
 
     // Asks NotificationManagerService directly: the secure setting lags behind a Shizuku grant.
     private fun listenerEnabled() = if (Build.VERSION.SDK_INT >= 27) {
