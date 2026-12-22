@@ -102,6 +102,34 @@ method call time=3 sender=:1.5 -> destination=:1.2 serial=8 path=/org/freedeskto
     expect(b.importJson('{"app":"pings","notifications":[{"app":"a","appName":"A","title":"t","body":"b","time":0}]}'), 0);
   });
 
+  test('archive survives prune and clear, and travels with exports', () {
+    final a = Db(':memory:');
+    a.insert('x', 'X', 'keep', 'me', DateTime.now().subtract(const Duration(days: 10)));
+    final p = a.list().single;
+    a.archive(p);
+    a.archive(p);
+    a.set('retention_days', '1');
+    a.prune();
+    expect(a.list(), isEmpty);
+    a.clear();
+    expect(a.list(archive: true).single.title, 'keep');
+    expect(a.apps(archive: true).single, ('x', 'X', 1));
+    expect(a.isArchived(p), isTrue);
+
+    final b = Db(':memory:');
+    expect(b.importJson(a.exportJson()), 1);
+    expect(b.importJson(a.exportJson()), 0);
+    expect(b.list(archive: true).single.title, 'keep');
+
+    a.unarchive(p);
+    expect(a.list(archive: true), isEmpty);
+    // int64 min stays negative under abs(), and archive rows skip retention.
+    expect(
+        () => b.importJson(
+            '{"app":"pings","notifications":[],"archive":[{"app":"a","appName":"A","title":"t","body":"b","time":-9223372036854775808}]}'),
+        throwsFormatException);
+  });
+
   test('findLinks trims punctuation and dedupes', () {
     expect(findLinks('See https://a.dev/x?y=1. Or (http://b.io/p), again https://a.dev/x?y=1!'),
         ['https://a.dev/x?y=1', 'http://b.io/p']);

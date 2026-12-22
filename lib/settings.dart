@@ -69,7 +69,9 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_forever_outlined),
         title: const Text('Clear history?'),
-        content: const Text('Every saved notification will be deleted. Export first to keep a copy.'),
+        content: const Text(
+          'Every saved notification will be deleted, except archived ones. Export first to keep a copy.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
@@ -137,6 +139,23 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
+            if (Platform.isAndroid)
+              Group(
+                title: 'Opening',
+                children: [
+                  SwitchListTile(
+                    secondary: const Icon(Icons.open_in_new),
+                    title: const Text('Open in the app'),
+                    subtitle: const Text(
+                      'Links open in their app, and "Open app" goes where the notification would',
+                    ),
+                    value: db.directOpen,
+                    onChanged: (v) => setState(
+                      () => db.set('direct_open', v ? '1' : '0'),
+                    ),
+                  ),
+                ],
+              ),
             Group(
               title: 'Appearance',
               children: [
@@ -211,7 +230,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ListTile(
                   leading: Icon(Icons.delete_forever_outlined, color: Theme.of(context).colorScheme.error),
                   title: const Text('Clear history'),
-                  subtitle: const Text('Delete every saved notification'),
+                  subtitle: const Text('Delete every saved notification, except archived ones'),
                   onTap: clearData,
                 ),
               ],
@@ -589,6 +608,17 @@ class AboutPage extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant),
               ),
+            ),
+            Group(
+              children: [
+                // Opens the browser: Pings itself stays offline (no INTERNET permission).
+                link(
+                  Icons.system_update_outlined,
+                  'Check for updates',
+                  'Open the latest release. You have $appVersion',
+                  '$repo/releases/latest',
+                ),
+              ],
             ),
             Group(
               title: 'Project',
